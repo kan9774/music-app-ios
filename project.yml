@@ -1,0 +1,26 @@
+name: MusicApp
+
+options:
+  deploymentTarget:
+    iOS: "16.0"
+  projectFormat: xcode16_0
+  xcodeVersion: "16.4"
+
+targets:
+  MusicApp:
+    type: application
+    platform: iOS
+    deploymentTarget: "16.0"
+    sources:
+      - MusicApp/Sources
+      - MusicApp/Resources
+    settings:
+      base:
+        PRODUCT_NAME: MusicApp
+        PRODUCT_BUNDLE_IDENTIFIER: com.kan9774.musicappios
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: MusicApp/Resources/Info.plist
+        IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        CODE_SIGN_STYLE: Manual

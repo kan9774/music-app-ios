@@ -1,0 +1,26 @@
+# Xcode / Swift
+*.xcodeproj/
+*.xcworkspace/
+xcuserdata/
+*.xcuserstate
+DerivedData/
+build/
+.swiftpm/
+Packages/
+Carthage/
+*.hmap
+*.moved-aside
+*.dSYM.zip
+
+# Artefactos generados
+*.ipa
+*.app/
+Payload/
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# Diagnóstico local con datos personales del equipo: NO publicar.
+informe-entorno.md

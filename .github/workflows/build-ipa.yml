@@ -1,0 +1,86 @@
+name: Build unsigned IPA
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  XCODEGEN_VERSION: "2.49.1"
+  XCODEGEN_SHA256: "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b"
+  XCODE_APP: /Applications/Xcode_16.4.app
+
+jobs:
+  build:
+    name: Build unsigned IPA (macOS)
+    runs-on: macos-15
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+
+      - name: Install XcodeGen ${{ env.XCODEGEN_VERSION }}
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 --output "$RUNNER_TEMP/xcodegen.zip" \
+            "https://github.com/yonaskolb/XcodeGen/releases/download/${XCODEGEN_VERSION}/xcodegen.zip"
+          echo "${XCODEGEN_SHA256}  ${RUNNER_TEMP}/xcodegen.zip" | shasum -a 256 -c -
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP/xcodegen-dist"
+          sudo bash "$RUNNER_TEMP/xcodegen-dist/xcodegen/install.sh" /usr/local
+          xcodegen --version
+
+      - name: Select Xcode 16.4 and log SDK
+        run: |
+          set -euo pipefail
+          sudo xcode-select -s "$XCODE_APP"
+          export DEVELOPER_DIR="$XCODE_APP/Contents/Developer"
+          echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
+          xcodebuild -version
+          xcode-select -p
+          xcrun --sdk iphoneos --show-sdk-version
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build unsigned app
+        env:
+          DERIVED_DATA: ${{ runner.temp }}/DerivedData
+        run: |
+          set -euo pipefail
+          xcodebuild \
+            -project MusicApp.xcodeproj \
+            -scheme MusicApp \
+            -sdk iphoneos \
+            -configuration Release \
+            -derivedDataPath "$DERIVED_DATA" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            PROVISIONING_PROFILE_SPECIFIER="" \
+            build
+
+      - name: Package Payload/MusicApp.app into MusicApp.ipa
+        env:
+          DERIVED_DATA: ${{ runner.temp }}/DerivedData
+        run: |
+          set -euo pipefail
+          APP_PATH="$DERIVED_DATA/Build/Products/Release-iphoneos/MusicApp.app"
+          test -d "$APP_PATH"
+          rm -rf Payload MusicApp.ipa
+          mkdir -p Payload
+          cp -R "$APP_PATH" Payload/MusicApp.app
+          zip -qry MusicApp.ipa Payload
+          ls -lh MusicApp.ipa
+          unzip -l MusicApp.ipa | head -n 20
+
+      - name: Upload unsigned IPA
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: MusicApp-unsigned
+          path: MusicApp.ipa
+          retention-days: 14
+          if-no-files-found: error
