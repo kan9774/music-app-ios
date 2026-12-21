@@ -205,3 +205,88 @@ Agregar comodidades de uso diario (letras, temporizador de sueño, normalizació
 ### Qué necesita del servidor
 
 Implementar la **Fase 5** del contrato `docs/api/API-v1.md` del repo privado `Music-App`: perfiles, tokens por perfil/dispositivo (guardados de forma segura), propiedad de listas y descargas, permisos por rol y revocación. La letra `.lrc` ya está prevista desde la Fase 2; la normalización de volumen requiere definir si el servidor expone ganancias por tema o si se calcula localmente.
+
+---
+
+## Decisiones abiertas (para el dueño del proyecto)
+
+Estas son las definiciones que conviene cerrar antes de avanzar con cada fase. Las decisiones técnicas del contrato del servidor están listadas en la sección 4 de `docs/api/API-v1.md` del repo privado; acá se resumen las que impactan directamente en la app iOS.
+
+### Generales y de red
+
+- ¿Se implementa primero la Fase 2 completa del servidor o se van habilitando endpoints a medida que la app los necesita? ¿Quién implementa el servidor y en qué orden?
+- ¿La app se conecta siempre por Tailscale o también debe funcionar en la red local? ¿Se mantiene HTTP plano por Tailscale o se pasa a HTTPS antes de Fases 3–4?
+- ¿La dirección del servidor se escribe a mano, se elige de una lista de servidores descubiertos o se carga con un QR? ¿Se recuerda la última dirección usada?
+- ¿Se mantiene un único token global hasta Fase 5 o se adelantan perfiles/tokens por dispositivo?
+- ¿Qué política de privacidad y qué datos se pueden mostrar en la pantalla de conexión (nombre del servidor, versión, última sincronización)?
+
+### Fase 2 — Streaming y biblioteca
+
+- **Token en audio:** ¿`AVPlayer`/`AVURLAsset` en iOS 16 envía correctamente `Authorization: Bearer`, o hace falta aceptar `?token=` o una URL firmada de corta duración para audio, portada y letra? Esta decisión está abierta en el contrato y conviene probarla temprano en el iPhone real.
+- ¿La biblioteca se muestra como lista plana con búsqueda/filtros o se agrega navegación por artista, álbum y género con facetas?
+- ¿Orden por defecto de la biblioteca (agregados recientes, título o artista)? ¿Alcanza la paginación del contrato o se necesita otro tamaño de página?
+- ¿Qué hacer cuando un tema no tiene portada incrustada ni archivo de portada: mostrar solo un placeholder o aceptar el fallback a la miniatura remota de YouTube?
+- ¿Las listas son solo lectura en Fase 2 o ya se permite crear/editar desde el celular antes de tener sincronización offline?
+- ¿Se muestra la letra en Fase 2 (el endpoint existe en el contrato) o se deja como extra de Fase 5?
+- ¿Cómo se comporta la app con bibliotecas muy grandes (miles de temas): paginación clásica, carga incremental o caché local de metadatos desde Fase 2?
+
+### Fase 3 — Sin conexión y sincronización
+
+- ¿Qué motor de persistencia local se usa (Core Data, SQLite o archivos + metadatos)? Debe ser compatible con iOS 16; SwiftData queda descartado.
+- ¿Se descarga el archivo original tal cual o se quiere transcribir/transcodificar a una calidad menor? Si se transcodifica, ¿lo hace el servidor o el dispositivo?
+- ¿Límite de almacenamiento en el iPhone y política de limpieza? ¿Descargas solo por WiFi o también con datos móviles?
+- ¿Las listas se pueden editar completamente sin conexión desde el primer día o primero se sincroniza solo la biblioteca y las listas quedan de solo lectura offline?
+- Ante un conflicto `412`, ¿la app muestra el estado actual y deja elegir, sobrescribe con confirmación o intenta fusionar automáticamente?
+- ¿Qué retención y política de resincronización completa se acuerda para el feed de cambios (cursor vencido `410`)?
+- ¿Las descargas desactualizadas se reemplazan solas cuando cambia la revisión/ETag del tema o se avisa y se descarga a pedido?
+
+### Fase 4 — Búsqueda y descargas
+
+- ¿La búsqueda de canciones y álbumes la hace siempre la PC a través de `/api/v1/` o la app consulta directamente a servicios externos? La propuesta es que la PC sea la única que hable con `yt-dlp` e iTunes.
+- Para descargar un álbum, ¿el servidor resuelve cada tema con su matcher o la app busca tema por tema y el usuario elige?
+- ¿Alcanza con sondeo periódico de la cola o se quiere SSE/WebSocket? ¿Se conservan los trabajos terminados al reiniciar?
+- ¿Se permite reintentar trabajos fallidos/cancelados y quitarlos de la cola desde el celular?
+- ¿País de iTunes fijo en la PC o configurable por búsqueda? ¿Cuántos resultados y qué límites de uso se muestran?
+
+### Fase 5 — Extras y perfiles
+
+- ¿Letras solo en texto con desplazamiento o sincronizadas con tiempos? ¿Qué hacer con archivos `.lrc` sin tiempos?
+- ¿Opciones del temporizador de sueño (15/30/45/60 minutos, fin de tema) y si debe hacer fundido antes de detener?
+- ¿La normalización de volumen se calcula en la PC y viaja como ganancia por tema, o se calcula en el dispositivo? ¿Qué objetivo de loudness y qué rango de ajuste se usa?
+- ¿La biblioteca es compartida entre perfiles o cada perfil ve solo parte? ¿Las listas son privadas por defecto o compartidas con dueño? ¿Quién administra?
+- ¿Cómo se asocia el primer token a una persona (generado en la PC, QR, ingreso manual)? ¿Qué pasa con las listas existentes al migrar a perfiles?
+- ¿Se mantiene soporte para iPad (`TARGETED_DEVICE_FAMILY` actual incluye iPhone e iPad) o se prioriza solo iPhone?
+
+### Distribución y mantenimiento
+
+- ¿Se sigue con AltStore Classic y cuenta Apple gratuita (renovación semanal) o se evalúa una cuenta de desarrollador paga/TestFlight para reducir la fricción?
+- ¿Hasta cuándo se mantiene iOS 16 como mínimo? ¿Hay fecha para dejar de soportar el iPhone 8?
+- ¿La documentación de instalación se mantiene solo en este repo o se agrega una guía corta para otras personas?
+
+---
+
+## Ideas futuras
+
+### Android como segunda app con la misma API
+
+- Crear una app Android (por ejemplo Kotlin + Jetpack Compose) que consuma exactamente el mismo contrato `/api/v1` del repo privado `Music-App`, sin agregar endpoints específicos de iOS.
+- Reutilizar la misma lógica de conexión, paginación, sincronización incremental, cola de descargas y perfiles; el servidor sigue siendo la fuente de verdad.
+- En Android usar `Media3`/ExoPlayer para reproducción y audio en segundo plano, `WorkManager` o descargas gestionadas para el modo sin conexión, y `EncryptedSharedPreferences`/Keystore para el token.
+- Validar el contrato con pruebas de integración compartidas o una colección de ejemplos para que ambas apps no se desalineen.
+- Diseñar desde ahora las respuestas JSON sin suposiciones exclusivas de Swift/iOS (fechas ISO 8601, IDs opacos, paginación y errores estables).
+
+### Distribución a familiares
+
+- Usar los perfiles y tokens por persona de la Fase 5 para que cada persona tenga su propio acceso, listas y descargas sin compartir un token global.
+- Preparar una guía simple de instalación (AltStore/AltServer o TestFlight si se decide cuenta paga) y un alta de perfil guiada desde la PC, idealmente con QR para evitar escribir direcciones o tokens a mano.
+- Definir si la instalación y renovación queda a cargo de cada persona o si se centraliza en una PC que actúe como AltServer; documentar la renovación semanal y el límite de apps de la cuenta gratuita.
+- Evaluar HTTPS o Tailscale compartido para acceso remoto seguro, con reglas claras de privacidad y separación de bibliotecas/listas.
+- Pensar en un modo “familia” con listas compartidas y roles (administrador/miembro) una vez estabilizada la Fase 5.
+
+### Otras mejoras posibles
+
+- CarPlay y Android Auto, widgets en la pantalla de inicio/pantalla bloqueada y atajos de Siri/App Intents (compatibles con iOS 16 cuando corresponda).
+- Reproducción sin pausas (gapless), crossfade y ecualizador.
+- Búsqueda por voz y filtros guardados; listas inteligentes por género, año o favoritos.
+- Exportar/importar copias de seguridad de ajustes y listas; diagnóstico de conexión integrado en la app.
+- Cliente web mínimo para la PC o la red local que use el mismo contrato `/api/v1`.
