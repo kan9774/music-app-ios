@@ -10,12 +10,25 @@
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
 	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+	<key>CFBundleIconName</key>
+	<string>AppIcon</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
 	<string>$(PRODUCT_NAME)</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.kan9774.musicappios.connect</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>musicapp</string>
+			</array>
+		</dict>
+	</array>
 	<key>CFBundleShortVersionString</key>
 	<string>1.0</string>
 	<key>CFBundleVersion</key>
@@ -24,7 +37,7 @@
 	<true/>
 	<key>NSAppTransportSecurity</key>
 	<dict>
-		<!-- TODO Fase 2: quitar NSAllowsArbitraryLoads y restringir ATS a los dominios Tailscale/MagicDNS (o pasar a HTTPS). -->
+		<!-- HTTP plano permitido: la app se conecta al servidor de la PC por Tailscale. -->
 		<key>NSAllowsArbitraryLoads</key>
 		<true/>
 	</dict>
