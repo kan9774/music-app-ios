@@ -21,7 +21,7 @@ struct RootView: View {
     var body: some View {
         Group {
             if let configuration = session.configuration {
-                LibraryView(configuration: configuration, session: session)
+                MainView(configuration: configuration, session: session)
             } else {
                 ConnectionView(session: session)
             }

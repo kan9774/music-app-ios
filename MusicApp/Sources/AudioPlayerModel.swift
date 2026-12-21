@@ -12,12 +12,20 @@ final class AudioPlayerModel: ObservableObject {
         case error(String)
     }
 
+    enum RepeatMode: Equatable {
+        case off
+        case all
+        case one
+    }
+
     @Published private(set) var state: PlaybackState = .idle
     @Published private(set) var currentTrack: Track?
     @Published private(set) var queue: [Track] = []
     @Published private(set) var currentIndex: Int?
     @Published private(set) var currentTime: Double = 0
     @Published private(set) var duration: Double = 0
+    @Published private(set) var shuffleEnabled = false
+    @Published private(set) var repeatMode: RepeatMode = .off
 
     var isPlaying: Bool {
         if case .playing = state {
@@ -104,6 +112,21 @@ final class AudioPlayerModel: ObservableObject {
         player.play()
         state = .playing
         updateNowPlaying(rate: 1.0)
+    }
+
+    func toggleShuffle() {
+        shuffleEnabled.toggle()
+    }
+
+    func cycleRepeatMode() {
+        switch repeatMode {
+        case .off:
+            repeatMode = .all
+        case .all:
+            repeatMode = .one
+        case .one:
+            repeatMode = .off
+        }
     }
 
     func next() {

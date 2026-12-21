@@ -5,6 +5,7 @@ extension Color {
     static let appBackgroundDark = Color(red: 1.0 / 255.0, green: 0.0, blue: 28.0 / 255.0)
     static let appAccent = Color(red: 9.0 / 255.0, green: 227.0 / 255.0, blue: 90.0 / 255.0)
     static let appLine = Color(red: 219.0 / 255.0, green: 23.0 / 255.0, blue: 0.0)
+    static let appError = Color(red: 248.0 / 255.0, green: 113.0 / 255.0, blue: 113.0 / 255.0)
 }
 
 struct AppBackground: View {

@@ -9,123 +9,155 @@ struct PlayerView: View {
         ZStack {
             AppBackground()
 
-            ScrollView {
-                VStack(spacing: 20) {
-                    HStack {
-                        Spacer()
-                        Button("Cerrar") {
-                            dismiss()
-                        }
-                        .foregroundStyle(Color.appAccent)
-                    }
-
-                    if let track = player.currentTrack {
-                        CoverImage(track: track, pixelSize: 600, displaySize: 300, configuration: configuration)
-                            .cornerRadius(12)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 12)
-                                    .stroke(Color.appLine, lineWidth: 1)
-                            )
-                            .shadow(radius: 8)
-
-                        VStack(spacing: 6) {
-                            Text(track.title)
-                                .font(.title2)
-                                .bold()
-                                .foregroundStyle(.white)
-                                .multilineTextAlignment(.center)
-                                .lineLimit(3)
-                            Text(track.displayArtist)
-                                .font(.headline)
-                                .foregroundStyle(.white.opacity(0.75))
-                                .multilineTextAlignment(.center)
-                            Text(track.displayAlbum)
-                                .font(.subheadline)
-                                .foregroundStyle(.white.opacity(0.55))
-                                .multilineTextAlignment(.center)
-                        }
-
-                        VStack(spacing: 6) {
-                            Slider(
-                                value: Binding(
-                                    get: {
-                                        let upper = max(player.duration, 0.01)
-                                        return min(max(player.currentTime, 0), upper)
-                                    },
-                                    set: { newValue in
-                                        player.seek(to: newValue)
-                                    }
-                                ),
-                                in: 0...max(player.duration, 0.01)
-                            )
-                            .tint(Color.appLine)
-                            .disabled(player.duration <= 0)
-
-                            HStack {
-                                Text(player.currentTime.formattedDuration)
-                                    .monospacedDigit()
-                                Spacer()
-                                Text(player.duration.formattedDuration)
-                                    .monospacedDigit()
-                            }
-                            .font(.caption)
-                            .foregroundStyle(.white.opacity(0.65))
-                        }
-
-                        HStack(spacing: 36) {
+            GeometryReader { geometry in
+                ScrollView {
+                    VStack(spacing: 18) {
+                        HStack {
                             Button {
-                                player.previous()
+                                dismiss()
                             } label: {
-                                Image(systemName: "backward.fill")
-                                    .font(.title)
-                                    .foregroundStyle(player.hasPrevious ? Color.appAccent : Color.appAccent.opacity(0.35))
+                                Image(systemName: "chevron.down")
+                                    .font(.title3.weight(.semibold))
+                                    .foregroundStyle(.white)
+                                    .frame(width: 44, height: 44, alignment: .leading)
                             }
-                            .disabled(!player.hasPrevious)
+                            Spacer()
+                            Text("Reproduciendo")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            Color.clear.frame(width: 44, height: 44)
+                        }
 
-                            Button {
-                                player.togglePlayPause()
-                            } label: {
-                                if case .loading = player.state {
-                                    ProgressView()
-                                        .tint(Color.appAccent)
-                                        .frame(width: 52, height: 52)
-                                } else {
-                                    Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-                                        .font(.system(size: 36))
-                                        .foregroundStyle(Color.appBackgroundDark)
-                                        .frame(width: 52, height: 52)
-                                        .background(Color.appAccent)
-                                        .clipShape(Circle())
+                        if let track = player.currentTrack {
+                            let coverSize = max(220, geometry.size.width - 40)
+                            CoverImage(
+                                track: track,
+                                pixelSize: 600,
+                                displaySize: coverSize,
+                                configuration: configuration
+                            )
+                            .cornerRadius(10)
+                            .shadow(color: .black.opacity(0.45), radius: 16, y: 8)
+
+                            VStack(spacing: 4) {
+                                Text(track.title)
+                                    .font(.title3.bold())
+                                    .foregroundStyle(.white)
+                                    .multilineTextAlignment(.center)
+                                    .lineLimit(2)
+                                Text(track.displayArtist)
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                                    .multilineTextAlignment(.center)
+                                    .lineLimit(1)
+                            }
+                            .padding(.horizontal, 4)
+
+                            VStack(spacing: 4) {
+                                Slider(
+                                    value: Binding(
+                                        get: {
+                                            let upper = max(player.duration, 0.01)
+                                            return min(max(player.currentTime, 0), upper)
+                                        },
+                                        set: { newValue in
+                                            player.seek(to: newValue)
+                                        }
+                                    ),
+                                    in: 0...max(player.duration, 0.01)
+                                )
+                                .tint(Color.appAccent)
+                                .disabled(player.duration <= 0)
+
+                                HStack {
+                                    Text(player.currentTime.formattedDuration)
+                                        .monospacedDigit()
+                                    Spacer()
+                                    Text(player.duration.formattedDuration)
+                                        .monospacedDigit()
                                 }
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
                             }
 
-                            Button {
-                                player.next()
-                            } label: {
-                                Image(systemName: "forward.fill")
-                                    .font(.title)
-                                    .foregroundStyle(player.hasNext ? Color.appAccent : Color.appAccent.opacity(0.35))
-                            }
-                            .disabled(!player.hasNext)
-                        }
-                        .padding(.top, 4)
+                            HStack(spacing: 24) {
+                                Button {
+                                    player.toggleShuffle()
+                                } label: {
+                                    Image(systemName: "shuffle")
+                                        .font(.title3)
+                                        .foregroundStyle(player.shuffleEnabled ? Color.appAccent : Color.secondary)
+                                }
+                                .accessibilityLabel("Aleatorio")
 
-                        if case .error(let message) = player.state {
-                            Text(message)
-                                .font(.footnote)
-                                .foregroundStyle(Color.appLine)
-                                .multilineTextAlignment(.center)
-                                .fixedSize(horizontal: false, vertical: true)
+                                Button {
+                                    player.previous()
+                                } label: {
+                                    Image(systemName: "backward.fill")
+                                        .font(.title2)
+                                        .foregroundStyle(player.hasPrevious ? Color.white : Color.secondary)
+                                }
+                                .disabled(!player.hasPrevious)
+                                .accessibilityLabel("Anterior")
+
+                                Button {
+                                    player.togglePlayPause()
+                                } label: {
+                                    if case .loading = player.state {
+                                        ProgressView()
+                                            .tint(Color.appBackgroundDark)
+                                            .frame(width: 64, height: 64)
+                                            .background(Color.appAccent)
+                                            .clipShape(Circle())
+                                    } else {
+                                        Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
+                                            .font(.system(size: 28))
+                                            .foregroundStyle(Color.appBackgroundDark)
+                                            .frame(width: 64, height: 64)
+                                            .background(Color.appAccent)
+                                            .clipShape(Circle())
+                                    }
+                                }
+                                .accessibilityLabel(player.isPlaying ? "Pausa" : "Reproducir")
+
+                                Button {
+                                    player.next()
+                                } label: {
+                                    Image(systemName: "forward.fill")
+                                        .font(.title2)
+                                        .foregroundStyle(player.hasNext ? Color.white : Color.secondary)
+                                }
+                                .disabled(!player.hasNext)
+                                .accessibilityLabel("Siguiente")
+
+                                Button {
+                                    player.cycleRepeatMode()
+                                } label: {
+                                    Image(systemName: player.repeatMode == .one ? "repeat.1" : "repeat")
+                                        .font(.title3)
+                                        .foregroundStyle(player.repeatMode == .off ? Color.secondary : Color.appAccent)
+                                }
+                                .accessibilityLabel("Repetir")
+                            }
+                            .padding(.top, 6)
+
+                            if case .error(let message) = player.state {
+                                Text(message)
+                                    .font(.footnote)
+                                    .foregroundStyle(Color.appError)
+                                    .multilineTextAlignment(.center)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        } else {
+                            Text("No hay ningún tema reproduciéndose.")
+                                .foregroundStyle(.secondary)
+                                .padding(.top, 80)
                         }
-                    } else {
-                        Text("No hay ningún tema reproduciéndose.")
-                            .foregroundStyle(.white.opacity(0.7))
-                            .padding(.top, 80)
                     }
-
-                    Spacer(minLength: 0)
+                    .padding(.horizontal, 20)
+                    .padding(.bottom, 24)
                 }
-                .padding()
             }
         }
     }
@@ -138,64 +170,56 @@ struct MiniPlayerBar: View {
 
     var body: some View {
         if let track = player.currentTrack {
-            VStack(spacing: 0) {
-                Rectangle()
-                    .fill(Color.appLine)
-                    .frame(height: 1)
-                HStack(spacing: 10) {
-                    Button(action: onOpen) {
-                        HStack(spacing: 10) {
-                            CoverImage(track: track, pixelSize: 96, displaySize: 44, configuration: configuration)
-                                .cornerRadius(4)
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(track.title)
-                                    .font(.subheadline)
-                                    .foregroundStyle(.white)
-                                    .lineLimit(1)
-                                Text(track.displayArtist)
-                                    .font(.caption)
-                                    .foregroundStyle(.white.opacity(0.65))
-                                    .lineLimit(1)
-                            }
+            HStack(spacing: 10) {
+                Button(action: onOpen) {
+                    HStack(spacing: 10) {
+                        CoverImage(track: track, pixelSize: 96, displaySize: 44, configuration: configuration)
+                            .cornerRadius(4)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(track.title)
+                                .font(.subheadline)
+                                .foregroundStyle(.white)
+                                .lineLimit(1)
+                            Text(track.displayArtist)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
                         }
                     }
-                    .buttonStyle(.plain)
-
-                    Spacer(minLength: 4)
-
-                    Button {
-                        player.previous()
-                    } label: {
-                        Image(systemName: "backward.fill")
-                            .foregroundStyle(player.hasPrevious ? Color.appAccent : Color.appAccent.opacity(0.35))
-                    }
-                    .disabled(!player.hasPrevious)
-
-                    Button {
-                        player.togglePlayPause()
-                    } label: {
-                        if case .loading = player.state {
-                            ProgressView()
-                                .tint(Color.appAccent)
-                        } else {
-                            Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-                                .font(.title3)
-                                .foregroundStyle(Color.appAccent)
-                        }
-                    }
-
-                    Button {
-                        player.next()
-                    } label: {
-                        Image(systemName: "forward.fill")
-                            .foregroundStyle(player.hasNext ? Color.appAccent : Color.appAccent.opacity(0.35))
-                    }
-                    .disabled(!player.hasNext)
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
+                .buttonStyle(.plain)
+
+                Spacer(minLength: 4)
+
+                Button {
+                    player.togglePlayPause()
+                } label: {
+                    if case .loading = player.state {
+                        ProgressView()
+                            .tint(Color.appAccent)
+                    } else {
+                        Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
+                            .font(.title3)
+                            .foregroundStyle(Color.appAccent)
+                    }
+                }
+                .accessibilityLabel(player.isPlaying ? "Pausa" : "Reproducir")
+
+                Button {
+                    player.next()
+                } label: {
+                    Image(systemName: "forward.fill")
+                        .foregroundStyle(player.hasNext ? Color.white : Color.secondary)
+                }
+                .disabled(!player.hasNext)
+                .accessibilityLabel("Siguiente")
             }
-            .background(Color.appBackgroundDark.opacity(0.95))
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(Color.appBackgroundDark)
+            .overlay(alignment: .top) {
+                Divider()
+            }
         }
     }
 }

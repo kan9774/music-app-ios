@@ -1,17 +1,22 @@
 import SwiftUI
 
-struct LibraryView: View {
+struct LibraryTabView: View {
     let configuration: ServerConfiguration
-    @ObservedObject var session: AppSession
+    @ObservedObject var player: AudioPlayerModel
+    let onOpenPlayer: () -> Void
+    let onOpenSettings: () -> Void
     @StateObject private var model: LibraryModel
-    @StateObject private var player = AudioPlayerModel()
-    @State private var searchText = ""
-    @State private var showPlayer = false
-    @State private var showSettings = false
 
-    init(configuration: ServerConfiguration, session: AppSession) {
+    init(
+        configuration: ServerConfiguration,
+        player: AudioPlayerModel,
+        onOpenPlayer: @escaping () -> Void,
+        onOpenSettings: @escaping () -> Void
+    ) {
         self.configuration = configuration
-        _session = ObservedObject(wrappedValue: session)
+        self.player = player
+        self.onOpenPlayer = onOpenPlayer
+        self.onOpenSettings = onOpenSettings
         _model = StateObject(wrappedValue: LibraryModel(configuration: configuration))
     }
 
@@ -19,202 +24,214 @@ struct LibraryView: View {
         NavigationView {
             ZStack {
                 AppBackground()
-
-                VStack(spacing: 0) {
-                    searchBar
-                    if let error = model.errorMessage, !model.tracks.isEmpty {
-                        Text(error)
-                            .font(.footnote)
-                            .foregroundStyle(Color.appLine)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal)
-                            .padding(.bottom, 8)
-                    }
-                    content
-                    MiniPlayerBar(player: player, configuration: configuration) {
-                        showPlayer = true
-                    }
-                }
+                content
             }
             .navigationTitle("Biblioteca")
             .toolbarBackground(Color.appBackground, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
             .toolbarColorScheme(.dark, for: .navigationBar)
             .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Button {
-                        showSettings = true
-                    } label: {
-                        Image(systemName: "gearshape")
-                    }
-                }
-            }
-            .sheet(isPresented: $showPlayer) {
-                PlayerView(player: player, configuration: configuration)
-            }
-            .sheet(isPresented: $showSettings) {
-                SettingsView(session: session)
+                TabSettingsButton(action: onOpenSettings)
             }
         }
         .navigationViewStyle(.stack)
+        .tabPlayerInset(player: player, configuration: configuration, onOpenPlayer: onOpenPlayer)
         .task {
             await model.loadInitialIfNeeded()
         }
     }
 
-    private var searchBar: some View {
-        HStack(spacing: 8) {
-            TextField("Buscar título, artista…", text: $searchText)
-                .textFieldStyle(.plain)
-                .appTextFieldStyle()
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .submitLabel(.search)
-                .onSubmit {
-                    Task { await model.reload(query: searchText) }
-                }
-            Button("Buscar") {
-                Task { await model.reload(query: searchText) }
-            }
-            .buttonStyle(CompactButtonStyle())
-            .disabled(model.isLoading)
-            .opacity(model.isLoading ? 0.6 : 1.0)
-        }
-        .padding(.horizontal)
-        .padding(.vertical, 8)
-    }
-
     @ViewBuilder
     private var content: some View {
         if model.isLoading && model.tracks.isEmpty {
-            Spacer()
             ProgressView("Cargando biblioteca…")
                 .tint(Color.appAccent)
                 .foregroundStyle(.white)
-            Spacer()
         } else if let error = model.errorMessage, model.tracks.isEmpty {
-            Spacer()
             VStack(spacing: 12) {
                 Text(error)
                     .multilineTextAlignment(.center)
-                    .foregroundStyle(Color.appLine)
+                    .foregroundStyle(Color.appError)
                     .fixedSize(horizontal: false, vertical: true)
                 Button("Reintentar") {
-                    Task { await model.reload(query: searchText) }
+                    Task { await model.reload(query: "") }
                 }
                 .buttonStyle(CompactButtonStyle())
             }
             .padding()
-            Spacer()
         } else if model.tracks.isEmpty {
-            Spacer()
             Text("No hay temas para mostrar.")
-                .foregroundStyle(.white.opacity(0.7))
-            Spacer()
+                .foregroundStyle(.secondary)
         } else {
-            ScrollView {
-                LazyVStack(spacing: 0) {
-                    if let info = session.serverInfo, let serverName = info.server_name, !serverName.isEmpty {
-                        Text("Servidor: \(serverName)")
-                            .font(.footnote)
-                            .foregroundStyle(.white.opacity(0.6))
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal)
-                            .padding(.bottom, 4)
-                    }
-                    ForEach(Array(model.tracks.enumerated()), id: \.element.id) { index, track in
-                        TrackRow(track: track, configuration: configuration) {
-                            player.play(tracks: model.tracks, startAt: index, configuration: configuration)
-                        }
-                        .onAppear {
-                            if index >= model.tracks.count - 3 {
-                                Task { await model.loadMore() }
-                            }
-                        }
-                        if index < model.tracks.count - 1 {
-                            Rectangle()
-                                .fill(Color.appLine)
-                                .frame(height: 1)
-                                .padding(.leading, 76)
-                        }
-                    }
-                    listFooter
+            List {
+                if let error = model.errorMessage {
+                    Text(error)
+                        .font(.footnote)
+                        .foregroundStyle(Color.appError)
                 }
+                ForEach(Array(model.tracks.enumerated()), id: \.element.id) { index, track in
+                    TrackRow(track: track, configuration: configuration) {
+                        player.play(tracks: model.tracks, startAt: index, configuration: configuration)
+                    }
+                    .listRowBackground(Color.clear)
+                    .onAppear {
+                        if index >= model.tracks.count - 3 {
+                            Task { await model.loadMore() }
+                        }
+                    }
+                }
+                footer
+                    .listRowBackground(Color.clear)
             }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
         }
     }
 
     @ViewBuilder
-    private var listFooter: some View {
+    private var footer: some View {
         if model.isLoadingMore {
             ProgressView()
                 .tint(Color.appAccent)
-                .padding()
+                .frame(maxWidth: .infinity)
         } else if let loadMoreError = model.loadMoreErrorMessage {
             VStack(spacing: 8) {
                 Text(loadMoreError)
                     .font(.footnote)
-                    .foregroundStyle(Color.appLine)
+                    .foregroundStyle(Color.appError)
                     .multilineTextAlignment(.center)
                 Button("Reintentar") {
                     Task { await model.loadMore() }
                 }
                 .buttonStyle(CompactButtonStyle())
             }
-            .padding()
+            .frame(maxWidth: .infinity)
         } else if model.hasMore {
             Button("Cargar más") {
                 Task { await model.loadMore() }
             }
             .buttonStyle(CompactButtonStyle())
-            .padding()
-        } else {
+            .frame(maxWidth: .infinity)
+        } else if model.total > 0 {
             Text("\(model.total) temas")
                 .font(.footnote)
-                .foregroundStyle(.white.opacity(0.6))
-                .padding()
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity)
         }
     }
 }
 
-private struct TrackRow: View {
-    let track: Track
+struct SearchTabView: View {
     let configuration: ServerConfiguration
-    let onTap: () -> Void
+    @ObservedObject var player: AudioPlayerModel
+    let onOpenPlayer: () -> Void
+    let onOpenSettings: () -> Void
+    @StateObject private var model: LibraryModel
+    @State private var query = ""
+    @State private var searchTask: Task<Void, Never>?
+
+    init(
+        configuration: ServerConfiguration,
+        player: AudioPlayerModel,
+        onOpenPlayer: @escaping () -> Void,
+        onOpenSettings: @escaping () -> Void
+    ) {
+        self.configuration = configuration
+        self.player = player
+        self.onOpenPlayer = onOpenPlayer
+        self.onOpenSettings = onOpenSettings
+        _model = StateObject(wrappedValue: LibraryModel(configuration: configuration))
+    }
 
     var body: some View {
-        Button(action: onTap) {
-            HStack(spacing: 12) {
-                CoverImage(track: track, pixelSize: 96, displaySize: 56, configuration: configuration)
-                    .cornerRadius(6)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(track.title)
-                        .font(.body)
-                        .foregroundStyle(.white)
-                        .lineLimit(1)
-                    Text(track.displayArtist)
-                        .font(.subheadline)
-                        .foregroundStyle(.white.opacity(0.7))
-                        .lineLimit(1)
-                    if let album = track.album, !album.isEmpty {
-                        Text(album)
-                            .font(.caption)
-                            .foregroundStyle(.white.opacity(0.55))
-                            .lineLimit(1)
+        NavigationView {
+            ZStack {
+                AppBackground()
+                content
+            }
+            .navigationTitle("Buscar")
+            .searchable(text: $query, prompt: "Título, artista…")
+            .onSubmit(of: .search) {
+                runSearch(query)
+            }
+            .onChange(of: query) { newValue in
+                runSearch(newValue)
+            }
+            .toolbarBackground(Color.appBackground, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
+            .toolbarColorScheme(.dark, for: .navigationBar)
+            .toolbar {
+                TabSettingsButton(action: onOpenSettings)
+            }
+        }
+        .navigationViewStyle(.stack)
+        .tabPlayerInset(player: player, configuration: configuration, onOpenPlayer: onOpenPlayer)
+    }
+
+    private func runSearch(_ text: String) {
+        searchTask?.cancel()
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            return
+        }
+        searchTask = Task {
+            try? await Task.sleep(nanoseconds: 350_000_000)
+            guard !Task.isCancelled else { return }
+            await model.reload(query: trimmed)
+        }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            Text("Buscá por título o artista en tu biblioteca.")
+                .foregroundStyle(.secondary)
+                .padding()
+        } else if model.isLoading && model.tracks.isEmpty {
+            ProgressView("Buscando…")
+                .tint(Color.appAccent)
+                .foregroundStyle(.white)
+        } else if let error = model.errorMessage, model.tracks.isEmpty {
+            VStack(spacing: 12) {
+                Text(error)
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(Color.appError)
+                Button("Reintentar") {
+                    runSearch(query)
+                }
+                .buttonStyle(CompactButtonStyle())
+            }
+            .padding()
+        } else if model.tracks.isEmpty {
+            Text("No se encontraron temas.")
+                .foregroundStyle(.secondary)
+        } else {
+            List {
+                ForEach(Array(model.tracks.enumerated()), id: \.element.id) { index, track in
+                    TrackRow(track: track, configuration: configuration) {
+                        player.play(tracks: model.tracks, startAt: index, configuration: configuration)
+                    }
+                    .listRowBackground(Color.clear)
+                    .onAppear {
+                        if index >= model.tracks.count - 3 {
+                            Task { await model.loadMore() }
+                        }
                     }
                 }
-                Spacer(minLength: 8)
-                if let duration = track.duration_seconds {
-                    Text(duration.formattedDuration)
-                        .font(.caption)
-                        .foregroundStyle(.white.opacity(0.6))
-                        .monospacedDigit()
+                if model.isLoadingMore {
+                    ProgressView()
+                        .tint(Color.appAccent)
+                        .frame(maxWidth: .infinity)
+                        .listRowBackground(Color.clear)
+                } else if let loadMoreError = model.loadMoreErrorMessage {
+                    Text(loadMoreError)
+                        .font(.footnote)
+                        .foregroundStyle(Color.appError)
+                        .listRowBackground(Color.clear)
                 }
             }
-            .padding(.horizontal)
-            .padding(.vertical, 8)
-            .contentShape(Rectangle())
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
         }
-        .buttonStyle(.plain)
     }
 }
