@@ -11,5 +11,7 @@ struct RootView: View {
                 ConnectionView(session: session)
             }
         }
+        .preferredColorScheme(.dark)
+        .tint(Color.appAccent)
     }
 }

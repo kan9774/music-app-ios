@@ -13,64 +13,74 @@ struct ConnectionView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                Text("Music App")
-                    .font(.largeTitle)
-                    .bold()
+        ZStack {
+            AppBackground()
 
-                Text("Conectate al servidor de música de tu PC por Tailscale.")
-                    .foregroundStyle(.secondary)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    Text("Music App")
+                        .font(.largeTitle)
+                        .bold()
+                        .foregroundStyle(.white)
 
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Dirección del servidor")
-                        .font(.headline)
-                    TextField("IP:puerto", text: $address)
-                        .textFieldStyle(.roundedBorder)
-                        .keyboardType(.URL)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .disabled(isConnecting)
-                        .onSubmit { connect() }
-                }
+                    Text("Conectate al servidor de música de tu PC por Tailscale.")
+                        .foregroundStyle(.white.opacity(0.75))
 
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Token")
-                        .font(.headline)
-                    SecureField("Token del servidor", text: $token)
-                        .textFieldStyle(.roundedBorder)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .disabled(isConnecting)
-                        .onSubmit { connect() }
-                }
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Dirección del servidor")
+                            .font(.headline)
+                            .foregroundStyle(.white)
+                        TextField("IP:puerto", text: $address)
+                            .textFieldStyle(.plain)
+                            .appTextFieldStyle()
+                            .keyboardType(.URL)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .disabled(isConnecting)
+                            .onSubmit { connect() }
+                    }
 
-                if let errorMessage {
-                    Text(errorMessage)
-                        .foregroundStyle(.red)
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Token")
+                            .font(.headline)
+                            .foregroundStyle(.white)
+                        SecureField("Token del servidor", text: $token)
+                            .textFieldStyle(.plain)
+                            .appTextFieldStyle()
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .disabled(isConnecting)
+                            .onSubmit { connect() }
+                    }
+
+                    if let errorMessage {
+                        Text(errorMessage)
+                            .foregroundStyle(Color.appLine)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+
+                    Button(action: connect) {
+                        HStack(spacing: 8) {
+                            if isConnecting {
+                                ProgressView()
+                                    .tint(Color.appBackgroundDark)
+                            }
+                            Text(isConnecting ? "Comprobando…" : "Conectar")
+                                .bold()
+                        }
+                        .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(PrimaryButtonStyle())
+                    .disabled(isConnecting)
+                    .opacity(isConnecting ? 0.8 : 1.0)
+
+                    Text("La dirección se escribe como IP:puerto. El token se guarda en el Keychain del dispositivo y no se muestra en ningún lado.")
+                        .font(.footnote)
+                        .foregroundStyle(.white.opacity(0.6))
                         .fixedSize(horizontal: false, vertical: true)
                 }
-
-                Button(action: connect) {
-                    HStack(spacing: 8) {
-                        if isConnecting {
-                            ProgressView()
-                                .tint(.white)
-                        }
-                        Text(isConnecting ? "Comprobando…" : "Conectar")
-                            .bold()
-                    }
-                    .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.borderedProminent)
-                .disabled(isConnecting)
-
-                Text("La dirección se escribe como IP:puerto. El token se guarda en el Keychain del dispositivo y no se muestra en ningún lado.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                .padding()
             }
-            .padding()
         }
     }
 

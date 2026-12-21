@@ -16,27 +16,35 @@ struct LibraryView: View {
 
     var body: some View {
         NavigationView {
-            VStack(spacing: 0) {
-                searchBar
-                if let error = model.errorMessage, !model.tracks.isEmpty {
-                    Text(error)
-                        .font(.footnote)
-                        .foregroundStyle(.red)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal)
-                        .padding(.bottom, 8)
-                }
-                content
-                MiniPlayerBar(player: player, configuration: configuration) {
-                    showPlayer = true
+            ZStack {
+                AppBackground()
+
+                VStack(spacing: 0) {
+                    searchBar
+                    if let error = model.errorMessage, !model.tracks.isEmpty {
+                        Text(error)
+                            .font(.footnote)
+                            .foregroundStyle(Color.appLine)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal)
+                            .padding(.bottom, 8)
+                    }
+                    content
+                    MiniPlayerBar(player: player, configuration: configuration) {
+                        showPlayer = true
+                    }
                 }
             }
             .navigationTitle("Biblioteca")
+            .toolbarBackground(Color.appBackground, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
+            .toolbarColorScheme(.dark, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Button("Conexión") {
                         session.disconnect()
                     }
+                    .foregroundStyle(Color.appAccent)
                 }
             }
             .sheet(isPresented: $showPlayer) {
@@ -52,7 +60,8 @@ struct LibraryView: View {
     private var searchBar: some View {
         HStack(spacing: 8) {
             TextField("Buscar título, artista…", text: $searchText)
-                .textFieldStyle(.roundedBorder)
+                .textFieldStyle(.plain)
+                .appTextFieldStyle()
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .submitLabel(.search)
@@ -62,7 +71,9 @@ struct LibraryView: View {
             Button("Buscar") {
                 Task { await model.reload(query: searchText) }
             }
+            .buttonStyle(CompactButtonStyle())
             .disabled(model.isLoading)
+            .opacity(model.isLoading ? 0.6 : 1.0)
         }
         .padding(.horizontal)
         .padding(.vertical, 8)
@@ -73,25 +84,27 @@ struct LibraryView: View {
         if model.isLoading && model.tracks.isEmpty {
             Spacer()
             ProgressView("Cargando biblioteca…")
+                .tint(Color.appAccent)
+                .foregroundStyle(.white)
             Spacer()
         } else if let error = model.errorMessage, model.tracks.isEmpty {
             Spacer()
             VStack(spacing: 12) {
                 Text(error)
                     .multilineTextAlignment(.center)
-                    .foregroundStyle(.red)
+                    .foregroundStyle(Color.appLine)
                     .fixedSize(horizontal: false, vertical: true)
                 Button("Reintentar") {
                     Task { await model.reload(query: searchText) }
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(CompactButtonStyle())
             }
             .padding()
             Spacer()
         } else if model.tracks.isEmpty {
             Spacer()
             Text("No hay temas para mostrar.")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.white.opacity(0.7))
             Spacer()
         } else {
             ScrollView {
@@ -99,7 +112,7 @@ struct LibraryView: View {
                     if let info = session.serverInfo, let serverName = info.server_name, !serverName.isEmpty {
                         Text("Servidor: \(serverName)")
                             .font(.footnote)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.white.opacity(0.6))
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal)
                             .padding(.bottom, 4)
@@ -114,7 +127,9 @@ struct LibraryView: View {
                             }
                         }
                         if index < model.tracks.count - 1 {
-                            Divider()
+                            Rectangle()
+                                .fill(Color.appLine)
+                                .frame(height: 1)
                                 .padding(.leading, 76)
                         }
                     }
@@ -128,28 +143,30 @@ struct LibraryView: View {
     private var listFooter: some View {
         if model.isLoadingMore {
             ProgressView()
+                .tint(Color.appAccent)
                 .padding()
         } else if let loadMoreError = model.loadMoreErrorMessage {
             VStack(spacing: 8) {
                 Text(loadMoreError)
                     .font(.footnote)
-                    .foregroundStyle(.red)
+                    .foregroundStyle(Color.appLine)
                     .multilineTextAlignment(.center)
                 Button("Reintentar") {
                     Task { await model.loadMore() }
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(CompactButtonStyle())
             }
             .padding()
         } else if model.hasMore {
             Button("Cargar más") {
                 Task { await model.loadMore() }
             }
+            .buttonStyle(CompactButtonStyle())
             .padding()
         } else {
             Text("\(model.total) temas")
                 .font(.footnote)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.white.opacity(0.6))
                 .padding()
         }
     }
@@ -168,15 +185,16 @@ private struct TrackRow: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(track.title)
                         .font(.body)
+                        .foregroundStyle(.white)
                         .lineLimit(1)
                     Text(track.displayArtist)
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.white.opacity(0.7))
                         .lineLimit(1)
                     if let album = track.album, !album.isEmpty {
                         Text(album)
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.white.opacity(0.55))
                             .lineLimit(1)
                     }
                 }
@@ -184,7 +202,7 @@ private struct TrackRow: View {
                 if let duration = track.duration_seconds {
                     Text(duration.formattedDuration)
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.white.opacity(0.6))
                         .monospacedDigit()
                 }
             }
