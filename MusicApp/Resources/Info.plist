@@ -24,7 +24,7 @@
 	<true/>
 	<key>NSAppTransportSecurity</key>
 	<dict>
-		<!-- TODO Fase 2: quitar NSAllowsArbitraryLoads y restringir ATS a los dominios Tailscale/MagicDNS (o pasar a HTTPS). -->
+		<!-- HTTP plano permitido: la app se conecta al servidor de la PC por Tailscale. -->
 		<key>NSAllowsArbitraryLoads</key>
 		<true/>
 	</dict>
