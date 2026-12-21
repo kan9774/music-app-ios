@@ -2,15 +2,6 @@ import SwiftUI
 
 struct ConnectionView: View {
     @ObservedObject var session: AppSession
-    @State private var address: String
-    @State private var token: String = ""
-    @State private var isConnecting = false
-    @State private var errorMessage: String?
-
-    init(session: AppSession) {
-        _session = ObservedObject(wrappedValue: session)
-        _address = State(initialValue: session.savedAddress)
-    }
 
     var body: some View {
         ZStack {
@@ -23,58 +14,19 @@ struct ConnectionView: View {
                         .bold()
                         .foregroundStyle(.white)
 
-                    Text("Conectate al servidor de música de tu PC por Tailscale.")
-                        .foregroundStyle(.white.opacity(0.75))
-
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("Dirección del servidor")
+                        Label("Escaneá el QR con la Cámara", systemImage: "qrcode.viewfinder")
                             .font(.headline)
                             .foregroundStyle(.white)
-                        TextField("IP:puerto", text: $address)
-                            .textFieldStyle(.plain)
-                            .appTextFieldStyle()
-                            .keyboardType(.URL)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                            .disabled(isConnecting)
-                            .onSubmit { connect() }
-                    }
-
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Token")
-                            .font(.headline)
-                            .foregroundStyle(.white)
-                        SecureField("Token del servidor", text: $token)
-                            .textFieldStyle(.plain)
-                            .appTextFieldStyle()
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                            .disabled(isConnecting)
-                            .onSubmit { connect() }
-                    }
-
-                    if let errorMessage {
-                        Text(errorMessage)
-                            .foregroundStyle(Color.appLine)
+                        Text("En la PC, en «Escuchar en el celular», tocá «Conectar app de iPhone» y escaneá el QR con la app Cámara del iPhone. Si ya lo copiaste, pegalo en el campo de abajo.")
+                            .font(.subheadline)
+                            .foregroundStyle(.white.opacity(0.75))
                             .fixedSize(horizontal: false, vertical: true)
                     }
 
-                    Button(action: connect) {
-                        HStack(spacing: 8) {
-                            if isConnecting {
-                                ProgressView()
-                                    .tint(Color.appBackgroundDark)
-                            }
-                            Text(isConnecting ? "Comprobando…" : "Conectar")
-                                .bold()
-                        }
-                        .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(PrimaryButtonStyle())
-                    .disabled(isConnecting)
-                    .opacity(isConnecting ? 0.8 : 1.0)
+                    ConnectionLinkForm(session: session)
 
-                    Text("La dirección se escribe como IP:puerto. El token se guarda en el Keychain del dispositivo y no se muestra en ningún lado.")
+                    Text("El servidor se valida con /api/v1/info y el token se guarda en el Keychain del dispositivo. La dirección y el token no se muestran en ningún lado.")
                         .font(.footnote)
                         .foregroundStyle(.white.opacity(0.6))
                         .fixedSize(horizontal: false, vertical: true)
@@ -83,25 +35,107 @@ struct ConnectionView: View {
             }
         }
     }
+}
+
+struct ConnectionLinkForm: View {
+    @ObservedObject var session: AppSession
+    @State private var linkText = ""
+    @State private var isConnecting = false
+    @State private var errorMessage: String?
+    @State private var pendingReplacement: ValidatedConnection?
+    @State private var showReplaceAlert = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Enlace de conexión")
+                .font(.headline)
+                .foregroundStyle(.white)
+
+            TextField("musicapp://connect?...", text: $linkText)
+                .textFieldStyle(.plain)
+                .appTextFieldStyle()
+                .keyboardType(.URL)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .disabled(isConnecting)
+                .submitLabel(.go)
+                .onSubmit { connect() }
+
+            if let errorMessage {
+                Text(errorMessage)
+                    .foregroundStyle(Color.appLine)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Button(action: connect) {
+                HStack(spacing: 8) {
+                    if isConnecting {
+                        ProgressView()
+                            .tint(Color.appBackgroundDark)
+                    }
+                    Text(isConnecting ? "Comprobando…" : "Conectar")
+                        .bold()
+                }
+                .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(PrimaryButtonStyle())
+            .disabled(isConnecting || linkText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            .opacity(isConnecting || linkText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.6 : 1.0)
+        }
+        .alert("Reemplazar conexión", isPresented: $showReplaceAlert) {
+            Button("Reemplazar", role: .destructive) {
+                if let validated = pendingReplacement {
+                    pendingReplacement = nil
+                    apply(validated)
+                }
+            }
+            Button("Cancelar", role: .cancel) {
+                pendingReplacement = nil
+            }
+        } message: {
+            Text("Ya hay una conexión configurada. ¿Querés reemplazarla por la de este enlace?")
+        }
+    }
 
     private func connect() {
         guard !isConnecting else { return }
+        let rawLink = linkText
         isConnecting = true
         errorMessage = nil
-        let addressValue = address
-        let tokenValue = token
 
         Task {
             do {
-                _ = try await session.connect(address: addressValue, token: tokenValue)
+                let validated = try await session.prepareConnection(from: rawLink)
                 await MainActor.run {
                     isConnecting = false
-                    token = ""
+                    if session.hasConnection {
+                        pendingReplacement = validated
+                        showReplaceAlert = true
+                    } else {
+                        apply(validated)
+                    }
                 }
             } catch {
                 let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
                 await MainActor.run {
                     isConnecting = false
+                    errorMessage = message
+                }
+            }
+        }
+    }
+
+    private func apply(_ validated: ValidatedConnection) {
+        Task {
+            do {
+                try await session.applyConnection(validated)
+                await MainActor.run {
+                    linkText = ""
+                    errorMessage = nil
+                }
+            } catch {
+                let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+                await MainActor.run {
                     errorMessage = message
                 }
             }

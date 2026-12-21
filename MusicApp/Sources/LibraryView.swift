@@ -7,6 +7,7 @@ struct LibraryView: View {
     @StateObject private var player = AudioPlayerModel()
     @State private var searchText = ""
     @State private var showPlayer = false
+    @State private var showSettings = false
 
     init(configuration: ServerConfiguration, session: AppSession) {
         self.configuration = configuration
@@ -41,14 +42,18 @@ struct LibraryView: View {
             .toolbarColorScheme(.dark, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
-                    Button("Conexión") {
-                        session.disconnect()
+                    Button {
+                        showSettings = true
+                    } label: {
+                        Image(systemName: "gearshape")
                     }
-                    .foregroundStyle(Color.appAccent)
                 }
             }
             .sheet(isPresented: $showPlayer) {
                 PlayerView(player: player, configuration: configuration)
+            }
+            .sheet(isPresented: $showSettings) {
+                SettingsView(session: session)
             }
         }
         .navigationViewStyle(.stack)
