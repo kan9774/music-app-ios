@@ -44,6 +44,8 @@ struct MainView: View {
             .tag(2)
         }
         .tint(Color.appAccent)
+        .toolbarBackground(Color.appBackground, for: .tabBar)
+        .toolbarBackground(.visible, for: .tabBar)
         .sheet(isPresented: $showPlayer) {
             PlayerView(player: player, configuration: configuration)
         }

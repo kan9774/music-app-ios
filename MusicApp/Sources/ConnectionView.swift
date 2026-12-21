@@ -63,7 +63,7 @@ struct ConnectionLinkForm: View {
 
             if let errorMessage {
                 Text(errorMessage)
-                    .foregroundStyle(Color.appLine)
+                    .foregroundStyle(Color.appError)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
