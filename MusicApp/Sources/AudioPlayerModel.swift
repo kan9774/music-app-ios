@@ -35,13 +35,15 @@ final class AudioPlayerModel: ObservableObject {
     }
 
     var hasNext: Bool {
-        guard let index = currentIndex else { return false }
-        return index + 1 < queue.count
+        guard let position = orderPosition, !order.isEmpty else { return false }
+        if position + 1 < order.count { return true }
+        return repeatMode == .all
     }
 
     var hasPrevious: Bool {
-        guard let index = currentIndex else { return false }
-        return index > 0
+        guard let position = orderPosition, !order.isEmpty else { return false }
+        if position > 0 { return true }
+        return repeatMode == .all
     }
 
     private var configuration: ServerConfiguration?
@@ -55,6 +57,10 @@ final class AudioPlayerModel: ObservableObject {
     private var currentArtwork: UIImage?
     private var artworkTask: Task<Void, Never>?
 
+    /// Índices de `queue` en el orden efectivo (normal o aleatorio).
+    private var order: [Int] = []
+    private var orderPosition: Int?
+
     init() {}
 
     deinit {
@@ -65,10 +71,14 @@ final class AudioPlayerModel: ObservableObject {
         }
     }
 
+    // MARK: - Reproducción
+
     func play(tracks: [Track], startAt index: Int, configuration: ServerConfiguration) {
         guard tracks.indices.contains(index) else { return }
         self.configuration = configuration
         queue = tracks
+        currentIndex = index
+        rebuildOrder(keepingCurrent: true)
         loadTrack(at: index)
     }
 
@@ -114,30 +124,86 @@ final class AudioPlayerModel: ObservableObject {
         updateNowPlaying(rate: 1.0)
     }
 
+    // MARK: - Aleatorio y repetir
+
     func toggleShuffle() {
-        shuffleEnabled.toggle()
+        setShuffleEnabled(!shuffleEnabled)
+    }
+
+    func setShuffleEnabled(_ enabled: Bool) {
+        guard shuffleEnabled != enabled else { return }
+        shuffleEnabled = enabled
+        rebuildOrder(keepingCurrent: true)
+        updateNowPlaying(rate: isPlaying ? 1.0 : 0)
     }
 
     func cycleRepeatMode() {
         switch repeatMode {
         case .off:
-            repeatMode = .all
+            setRepeatMode(.all)
         case .all:
-            repeatMode = .one
+            setRepeatMode(.one)
         case .one:
-            repeatMode = .off
+            setRepeatMode(.off)
         }
     }
 
+    func setRepeatMode(_ mode: RepeatMode) {
+        guard repeatMode != mode else { return }
+        repeatMode = mode
+        updateNowPlaying(rate: isPlaying ? 1.0 : 0)
+    }
+
+    private func rebuildOrder(keepingCurrent: Bool) {
+        guard !queue.isEmpty else {
+            order = []
+            orderPosition = nil
+            return
+        }
+        let allIndices = Array(queue.indices)
+        if shuffleEnabled {
+            if keepingCurrent,
+               let current = currentIndex,
+               allIndices.contains(current) {
+                var rest = allIndices.filter { $0 != current }
+                rest.shuffle()
+                order = [current] + rest
+                orderPosition = 0
+            } else {
+                order = allIndices.shuffled()
+                if let current = currentIndex {
+                    orderPosition = order.firstIndex(of: current)
+                } else {
+                    orderPosition = nil
+                }
+            }
+        } else {
+            order = allIndices
+            if let current = currentIndex {
+                orderPosition = order.firstIndex(of: current)
+            } else {
+                orderPosition = nil
+            }
+        }
+    }
+
+    // MARK: - Controles
+
     func next() {
-        guard let index = currentIndex, index + 1 < queue.count else { return }
-        loadTrack(at: index + 1)
+        guard let position = orderPosition, order.indices.contains(position) else { return }
+        if position + 1 < order.count {
+            loadTrack(at: order[position + 1])
+        } else if repeatMode == .all, let first = order.first {
+            loadTrack(at: first)
+        }
     }
 
     func previous() {
-        guard let index = currentIndex else { return }
-        if index > 0 {
-            loadTrack(at: index - 1)
+        guard let position = orderPosition, order.indices.contains(position) else { return }
+        if position > 0 {
+            loadTrack(at: order[position - 1])
+        } else if repeatMode == .all, let last = order.last {
+            loadTrack(at: last)
         } else {
             seek(to: 0)
         }
@@ -158,6 +224,8 @@ final class AudioPlayerModel: ObservableObject {
         }
     }
 
+    // MARK: - Carga de tema
+
     private func loadTrack(at index: Int) {
         guard queue.indices.contains(index), let configuration = configuration else { return }
         let track = queue[index]
@@ -172,6 +240,9 @@ final class AudioPlayerModel: ObservableObject {
         currentArtwork = nil
         currentTrack = track
         currentIndex = index
+        if let position = order.firstIndex(of: index) {
+            orderPosition = position
+        }
         currentTime = 0
         duration = track.duration_seconds ?? 0
         state = .loading
@@ -240,17 +311,54 @@ final class AudioPlayerModel: ObservableObject {
     }
 
     private func handlePlaybackEnded() {
-        if hasNext {
-            next()
-        } else {
-            if isPlaying {
-                state = .paused
+        switch repeatMode {
+        case .one:
+            replayCurrentTrack()
+        case .all:
+            guard let position = orderPosition, !order.isEmpty else {
+                finishPlayback()
+                return
             }
-            if duration > 0 {
-                currentTime = duration
+            let nextPosition = position + 1 < order.count ? position + 1 : 0
+            loadTrack(at: order[nextPosition])
+        case .off:
+            guard let position = orderPosition, position + 1 < order.count else {
+                finishPlayback()
+                return
             }
-            updateNowPlaying(rate: 0)
+            loadTrack(at: order[position + 1])
         }
+    }
+
+    private func replayCurrentTrack() {
+        guard let player = player else { return }
+        currentTime = 0
+        player.seek(to: .zero, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] finished in
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                if finished {
+                    do {
+                        try self.configureAudioSession()
+                    } catch {
+                        self.state = .error("No se pudo activar el audio: \(error.localizedDescription)")
+                        return
+                    }
+                    self.player?.play()
+                    self.state = .playing
+                    self.updateNowPlaying(rate: 1.0)
+                }
+            }
+        }
+    }
+
+    private func finishPlayback() {
+        if isPlaying {
+            state = .paused
+        }
+        if duration > 0 {
+            currentTime = duration
+        }
+        updateNowPlaying(rate: 0)
     }
 
     private func loadArtwork(for track: Track, configuration: ServerConfiguration) {
@@ -287,6 +395,8 @@ final class AudioPlayerModel: ObservableObject {
         try session.setCategory(.playback, mode: .default, options: [])
         try session.setActive(true, options: [])
     }
+
+    // MARK: - Pantalla bloqueada
 
     private func configureRemoteCommandsIfNeeded() {
         guard !remoteCommandsConfigured else { return }
@@ -329,11 +439,55 @@ final class AudioPlayerModel: ObservableObject {
         }
         remoteTargets.append((command: center.previousTrackCommand, target: previousTarget))
 
+        let positionTarget = center.changePlaybackPositionCommand.addTarget { [weak self] event in
+            guard let self = self,
+                  let positionEvent = event as? MPChangePlaybackPositionCommandEvent else {
+                return .commandFailed
+            }
+            let time = positionEvent.positionTime
+            DispatchQueue.main.async { self.seek(to: time) }
+            return .success
+        }
+        remoteTargets.append((command: center.changePlaybackPositionCommand, target: positionTarget))
+
+        let shuffleTarget = center.changeShuffleModeCommand.addTarget { [weak self] event in
+            guard let self = self,
+                  let shuffleEvent = event as? MPChangeShuffleModeCommandEvent else {
+                return .commandFailed
+            }
+            let enabled = shuffleEvent.shuffleType != .off
+            DispatchQueue.main.async { self.setShuffleEnabled(enabled) }
+            return .success
+        }
+        remoteTargets.append((command: center.changeShuffleModeCommand, target: shuffleTarget))
+
+        let repeatTarget = center.changeRepeatModeCommand.addTarget { [weak self] event in
+            guard let self = self,
+                  let repeatEvent = event as? MPChangeRepeatModeCommandEvent else {
+                return .commandFailed
+            }
+            let mode: RepeatMode
+            switch repeatEvent.repeatType {
+            case .all:
+                mode = .all
+            case .one:
+                mode = .one
+            default:
+                mode = .off
+            }
+            DispatchQueue.main.async { self.setRepeatMode(mode) }
+            return .success
+        }
+        remoteTargets.append((command: center.changeRepeatModeCommand, target: repeatTarget))
+
         center.playCommand.isEnabled = true
         center.pauseCommand.isEnabled = true
         center.togglePlayPauseCommand.isEnabled = true
         center.nextTrackCommand.isEnabled = true
         center.previousTrackCommand.isEnabled = true
+        center.changePlaybackPositionCommand.isEnabled = true
+        center.changeShuffleModeCommand.isEnabled = true
+        center.changeRepeatModeCommand.isEnabled = true
     }
 
     private func updateNowPlaying(rate: Double) {
@@ -353,6 +507,10 @@ final class AudioPlayerModel: ObservableObject {
         }
         if let artwork = currentArtwork {
             info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: artwork.size) { _ in artwork }
+        }
+        if let position = orderPosition, !order.isEmpty {
+            info[MPNowPlayingInfoPropertyPlaybackQueueIndex] = position
+            info[MPNowPlayingInfoPropertyPlaybackQueueCount] = order.count
         }
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
     }
