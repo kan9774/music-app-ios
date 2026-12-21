@@ -97,6 +97,7 @@ enum APIClientError: LocalizedError {
     case invalidResponse
     case decoding
     case incompatible
+    case invalidLink
     case serverMessage(String)
 
     var errorDescription: String? {
@@ -123,6 +124,8 @@ enum APIClientError: LocalizedError {
             return "La respuesta del servidor no es válida. Verificá que la PC tenga la API v1 de Music-App."
         case .incompatible:
             return "El servidor no es compatible con esta versión de la app (se requiere API v1 con biblioteca)."
+        case .invalidLink:
+            return "El enlace no es válido. Pegá el enlace copiado desde la PC (musicapp://connect?...)."
         case .serverMessage(let message):
             return message
         }
