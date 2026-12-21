@@ -84,7 +84,7 @@ final class LibraryModel: ObservableObject {
 
 extension Double {
     var formattedDuration: String {
-        guard isFinite, self > 0 else { return "--:--" }
+        guard isFinite, self >= 0 else { return "--:--" }
         let totalSeconds = Int(rounded())
         let hours = totalSeconds / 3600
         let minutes = (totalSeconds % 3600) / 60

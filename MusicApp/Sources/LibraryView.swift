@@ -4,7 +4,9 @@ struct LibraryView: View {
     let configuration: ServerConfiguration
     @ObservedObject var session: AppSession
     @StateObject private var model: LibraryModel
+    @StateObject private var player = AudioPlayerModel()
     @State private var searchText = ""
+    @State private var showPlayer = false
 
     init(configuration: ServerConfiguration, session: AppSession) {
         self.configuration = configuration
@@ -25,6 +27,9 @@ struct LibraryView: View {
                         .padding(.bottom, 8)
                 }
                 content
+                MiniPlayerBar(player: player, configuration: configuration) {
+                    showPlayer = true
+                }
             }
             .navigationTitle("Biblioteca")
             .toolbar {
@@ -33,6 +38,9 @@ struct LibraryView: View {
                         session.disconnect()
                     }
                 }
+            }
+            .sheet(isPresented: $showPlayer) {
+                PlayerView(player: player, configuration: configuration)
             }
         }
         .navigationViewStyle(.stack)
@@ -97,12 +105,14 @@ struct LibraryView: View {
                             .padding(.bottom, 4)
                     }
                     ForEach(Array(model.tracks.enumerated()), id: \.element.id) { index, track in
-                        TrackRow(track: track, configuration: configuration)
-                            .onAppear {
-                                if index >= model.tracks.count - 3 {
-                                    Task { await model.loadMore() }
-                                }
+                        TrackRow(track: track, configuration: configuration) {
+                            player.play(tracks: model.tracks, startAt: index, configuration: configuration)
+                        }
+                        .onAppear {
+                            if index >= model.tracks.count - 3 {
+                                Task { await model.loadMore() }
                             }
+                        }
                         if index < model.tracks.count - 1 {
                             Divider()
                                 .padding(.leading, 76)
@@ -148,36 +158,40 @@ struct LibraryView: View {
 private struct TrackRow: View {
     let track: Track
     let configuration: ServerConfiguration
+    let onTap: () -> Void
 
     var body: some View {
-        HStack(spacing: 12) {
-            CoverImage(track: track, pixelSize: 96, displaySize: 56, configuration: configuration)
-                .cornerRadius(6)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(track.title)
-                    .font(.body)
-                    .lineLimit(1)
-                Text(track.displayArtist)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                if let album = track.album, !album.isEmpty {
-                    Text(album)
-                        .font(.caption)
+        Button(action: onTap) {
+            HStack(spacing: 12) {
+                CoverImage(track: track, pixelSize: 96, displaySize: 56, configuration: configuration)
+                    .cornerRadius(6)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(track.title)
+                        .font(.body)
+                        .lineLimit(1)
+                    Text(track.displayArtist)
+                        .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
+                    if let album = track.album, !album.isEmpty {
+                        Text(album)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
+                Spacer(minLength: 8)
+                if let duration = track.duration_seconds {
+                    Text(duration.formattedDuration)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
                 }
             }
-            Spacer(minLength: 8)
-            if let duration = track.duration_seconds {
-                Text(duration.formattedDuration)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .monospacedDigit()
-            }
+            .padding(.horizontal)
+            .padding(.vertical, 8)
+            .contentShape(Rectangle())
         }
-        .padding(.horizontal)
-        .padding(.vertical, 8)
-        .contentShape(Rectangle())
+        .buttonStyle(.plain)
     }
 }
