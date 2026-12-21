@@ -75,6 +75,45 @@ struct TracksPage: Decodable {
     let etag: String?
 }
 
+struct UserList: Decodable, Identifiable, Equatable {
+    let id: Int
+    let name: String
+    let track_count: Int
+    let revision: Int?
+    let etag: String?
+    let created_at: String?
+    let updated_at: String?
+}
+
+struct ListsResponse: Decodable {
+    let items: [UserList]
+    let total: Int?
+    let library_revision: Int?
+}
+
+struct ListItem: Decodable, Equatable {
+    let position: Int
+    let added_at: String?
+    let available: Bool?
+    let track: Track
+}
+
+struct ListItemsPage: Decodable {
+    struct Page: Decodable {
+        let limit: Int
+        let offset: Int
+        let total: Int
+        let next_offset: Int?
+        let has_more: Bool
+    }
+
+    let list_id: Int
+    let revision: Int?
+    let etag: String?
+    let items: [ListItem]
+    let page: Page
+}
+
 struct APIErrorEnvelope: Decodable {
     struct BackendError: Decodable {
         let code: String
@@ -236,6 +275,32 @@ final class APIClient {
             items.append(URLQueryItem(name: "q", value: trimmedQuery))
         }
         guard let url = APIClient.makeURL(configuration: configuration, path: "/api/v1/tracks", queryItems: items) else {
+            throw APIClientError.invalidAddress
+        }
+        var request = authorizedRequest(url: url)
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        return try await send(request)
+    }
+
+    func fetchLists() async throws -> ListsResponse {
+        guard let url = APIClient.makeURL(configuration: configuration, path: "/api/v1/lists") else {
+            throw APIClientError.invalidAddress
+        }
+        var request = authorizedRequest(url: url)
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        return try await send(request)
+    }
+
+    func fetchListItems(listID: Int, limit: Int = 100, offset: Int = 0) async throws -> ListItemsPage {
+        let items = [
+            URLQueryItem(name: "limit", value: String(limit)),
+            URLQueryItem(name: "offset", value: String(offset))
+        ]
+        guard let url = APIClient.makeURL(
+            configuration: configuration,
+            path: "/api/v1/lists/\(listID)/items",
+            queryItems: items
+        ) else {
             throw APIClientError.invalidAddress
         }
         var request = authorizedRequest(url: url)
