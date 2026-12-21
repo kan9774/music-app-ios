@@ -5,33 +5,11 @@ struct RootView: View {
 
     var body: some View {
         Group {
-            if session.configuration != nil {
-                connectedPlaceholder
+            if let configuration = session.configuration {
+                LibraryView(configuration: configuration, session: session)
             } else {
                 ConnectionView(session: session)
             }
         }
-    }
-
-    private var connectedPlaceholder: some View {
-        VStack(spacing: 16) {
-            Text("Conectado")
-                .font(.title)
-                .bold()
-            if let info = session.serverInfo {
-                Text(info.server_name ?? "Servidor")
-                    .foregroundStyle(.secondary)
-                if let version = info.app_version {
-                    Text("Music-App \(version)")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            Button("Cambiar conexión") {
-                session.disconnect()
-            }
-            .buttonStyle(.borderedProminent)
-        }
-        .padding()
     }
 }
