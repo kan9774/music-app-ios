@@ -95,7 +95,8 @@ struct TrackPickerView: View {
                     }
                     .listStyle(.plain)
                     .scrollContentBackground(.hidden)
-                    .searchable(text: $query, prompt: "Buscar en la biblioteca")
+
+                    BottomSearchBar(text: $query, placeholder: "Buscar en la biblioteca")
                 }
             }
             .navigationTitle("Agregar temas")

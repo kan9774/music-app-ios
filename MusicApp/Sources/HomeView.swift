@@ -221,6 +221,7 @@ struct ListenNowRow: View {
     let onTap: () -> Void
     let onRemove: (() -> Void)?
     @ObservedObject private var downloads = DownloadsManager.shared
+    @ObservedObject private var youTubeDownloads = YouTubeDownloadsManager.shared
     @ObservedObject private var network = NetworkMonitor.shared
     @State private var showAddToList = false
 
@@ -228,8 +229,12 @@ struct ListenNowRow: View {
         downloads.isDownloaded(track.id) || network.isConnected
     }
 
+    private var downloadStatus: TrackDownloadStatus {
+        DownloadStatusResolver.status(for: track)
+    }
+
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 8) {
             Button(action: onTap) {
                 HStack(spacing: 12) {
                     CoverImage(track: track, pixelSize: 96, displaySize: 48, configuration: configuration)
@@ -245,18 +250,16 @@ struct ListenNowRow: View {
                             .lineLimit(1)
                     }
                     Spacer(minLength: 8)
-                    if downloads.isDownloaded(track.id) {
-                        Image(systemName: "checkmark.circle.fill")
-                            .font(.subheadline)
-                            .foregroundStyle(Color.appAccent)
-                            .accessibilityLabel("Descargado")
-                    }
                 }
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .disabled(!canPlay)
             .opacity(canPlay ? 1 : 0.45)
+
+            DownloadStatusControl(status: downloadStatus, showLabel: false) {
+                DownloadStatusAction.perform(for: track, status: downloadStatus)
+            }
 
             Menu {
                 Button {
