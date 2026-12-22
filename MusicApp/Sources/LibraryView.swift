@@ -1,11 +1,18 @@
 import SwiftUI
 
+enum LibrarySection: Hashable {
+    case lists
+    case tracks
+}
+
 struct LibraryTabView: View {
     let configuration: ServerConfiguration
     @ObservedObject var player: AudioPlayerModel
     let onOpenPlayer: () -> Void
     let onOpenSettings: () -> Void
     @StateObject private var model: LibraryModel
+    @StateObject private var listsModel: ListsModel
+    @State private var section: LibrarySection = .lists
 
     init(
         configuration: ServerConfiguration,
@@ -18,15 +25,31 @@ struct LibraryTabView: View {
         self.onOpenPlayer = onOpenPlayer
         self.onOpenSettings = onOpenSettings
         _model = StateObject(wrappedValue: LibraryModel(configuration: configuration))
+        _listsModel = StateObject(wrappedValue: ListsModel(configuration: configuration))
     }
 
     var body: some View {
         NavigationView {
             ZStack {
                 AppBackground()
-                content
+                VStack(spacing: 0) {
+                    Picker("Sección", selection: $section) {
+                        Text("Listas").tag(LibrarySection.lists)
+                        Text("Canciones").tag(LibrarySection.tracks)
+                    }
+                    .pickerStyle(.segmented)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
+                    .padding(.bottom, 6)
+
+                    if section == .lists {
+                        listsContent
+                    } else {
+                        content
+                    }
+                }
             }
-            .navigationTitle("Biblioteca")
+            .navigationTitle("Tu biblioteca")
             .toolbarBackground(Color.appBackground, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
             .toolbarColorScheme(.dark, for: .navigationBar)
@@ -38,6 +61,72 @@ struct LibraryTabView: View {
         .tabPlayerInset(player: player, configuration: configuration, onOpenPlayer: onOpenPlayer)
         .task {
             await model.loadInitialIfNeeded()
+            await listsModel.loadInitialIfNeeded()
+        }
+    }
+
+    @ViewBuilder
+    private var listsContent: some View {
+        if listsModel.isLoading && listsModel.lists.isEmpty {
+            Spacer()
+            ProgressView("Cargando listas…")
+                .tint(Color.appAccent)
+                .foregroundStyle(.white)
+            Spacer()
+        } else if let error = listsModel.errorMessage, listsModel.lists.isEmpty {
+            Spacer()
+            VStack(spacing: 12) {
+                Text(error)
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(Color.appError)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button("Reintentar") {
+                    Task { await listsModel.reload() }
+                }
+                .buttonStyle(CompactButtonStyle())
+            }
+            .padding()
+            Spacer()
+        } else if listsModel.lists.isEmpty {
+            Spacer()
+            Text("Todavía no hay listas propias.")
+                .foregroundStyle(.secondary)
+            Spacer()
+        } else {
+            List {
+                if let error = listsModel.errorMessage {
+                    Text(error)
+                        .font(.footnote)
+                        .foregroundStyle(Color.appError)
+                        .listRowBackground(Color.clear)
+                }
+                ForEach(listsModel.lists) { userList in
+                    NavigationLink {
+                        ListDetailView(
+                            userList: userList,
+                            configuration: configuration,
+                            player: player
+                        )
+                    } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(userList.name)
+                                .font(.body)
+                                .foregroundStyle(.white)
+                                .lineLimit(1)
+                            Text("\(userList.track_count) \(userList.track_count == 1 ? "tema" : "temas")")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
+                        .padding(.vertical, 4)
+                    }
+                    .listRowBackground(Color.clear)
+                }
+            }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .refreshable {
+                await listsModel.reload()
+            }
         }
     }
 

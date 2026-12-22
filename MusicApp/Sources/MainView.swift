@@ -10,27 +10,16 @@ struct MainView: View {
 
     var body: some View {
         TabView(selection: $selectedTab) {
-            LibraryTabView(
+            HomeTabView(
                 configuration: configuration,
                 player: player,
                 onOpenPlayer: { showPlayer = true },
                 onOpenSettings: { showSettings = true }
             )
             .tabItem {
-                Label("Biblioteca", systemImage: "music.note.list")
+                Label("Inicio", systemImage: "house")
             }
             .tag(0)
-
-            ListsTabView(
-                configuration: configuration,
-                player: player,
-                onOpenPlayer: { showPlayer = true },
-                onOpenSettings: { showSettings = true }
-            )
-            .tabItem {
-                Label("Listas", systemImage: "text.badge.plus")
-            }
-            .tag(1)
 
             SearchTabView(
                 configuration: configuration,
@@ -40,6 +29,17 @@ struct MainView: View {
             )
             .tabItem {
                 Label("Buscar", systemImage: "magnifyingglass")
+            }
+            .tag(1)
+
+            LibraryTabView(
+                configuration: configuration,
+                player: player,
+                onOpenPlayer: { showPlayer = true },
+                onOpenSettings: { showSettings = true }
+            )
+            .tabItem {
+                Label("Tu biblioteca", systemImage: "books.vertical")
             }
             .tag(2)
         }
