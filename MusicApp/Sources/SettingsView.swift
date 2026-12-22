@@ -72,7 +72,7 @@ struct SettingsView: View {
                 }
                 Button("Cancelar", role: .cancel) {}
             } message: {
-                Text("Se eliminarán todos los temas descargados y se desmarcarán las listas disponibles sin conexión. La biblioteca del servidor no se modifica.")
+                Text("Se eliminarán todos los temas descargados del dispositivo. La biblioteca del servidor no se modifica.")
             }
         }
         .navigationViewStyle(.stack)

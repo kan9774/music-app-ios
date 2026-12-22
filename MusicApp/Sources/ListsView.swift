@@ -13,6 +13,8 @@ struct ListDetailView: View {
     @State private var showRenamePrompt = false
     @State private var renameText = ""
     @State private var showDeleteConfirmation = false
+    @State private var showDownloadAllConfirmation = false
+    @State private var showRemoveDownloadsConfirmation = false
     @State private var isWorking = false
     @State private var errorMessage: String?
     @State private var isEditingOrder = false
@@ -35,27 +37,19 @@ struct ListDetailView: View {
         catalog.tracks(inList: userList.id)
     }
 
-    private var isOfflineEnabled: Bool {
-        downloads.isOfflineList(userList.id)
+    private var downloadedCount: Int {
+        tracks.filter { downloads.isDownloaded($0.id) }.count
     }
 
     private var canEdit: Bool {
         network.isConnected && !isWorking
     }
 
-    private var offlineSummary: String {
-        if isOfflineEnabled {
-            let downloaded = tracks.filter { downloads.isDownloaded($0.id) }.count
-            return "Disponible sin conexi?n ? \(downloaded) de \(tracks.count) descargados"
-        }
-        return "Descarg? los temas de esta lista para escucharla sin red."
-    }
-
     var body: some View {
         ZStack {
             AppBackground()
             VStack(spacing: 0) {
-                offlineToggle
+                listActions
                 if !network.isConnected {
                     offlineNotice
                 }
@@ -136,6 +130,55 @@ struct ListDetailView: View {
         } message: {
             Text("Se va a borrar la lista \"\(currentList.name)\". Los temas descargados y la biblioteca no se borran.")
         }
+        .alert("Descargar lista", isPresented: $showDownloadAllConfirmation) {
+            Button("Descargar") {
+                downloads.downloadAll(tracks: tracks)
+            }
+            Button("Cancelar", role: .cancel) {}
+        } message: {
+            Text("Se van a descargar \(tracks.count) \(tracks.count == 1 ? "tema" : "temas") de esta lista.")
+        }
+        .alert("Quitar descargas", isPresented: $showRemoveDownloadsConfirmation) {
+            Button("Quitar descargas", role: .destructive) {
+                downloads.deleteDownloads(for: tracks.map { $0.id })
+            }
+            Button("Cancelar", role: .cancel) {}
+        } message: {
+            Text("Se van a quitar las descargas de los temas de esta lista del dispositivo. La biblioteca del servidor no se modifica.")
+        }
+    }
+
+    private var listActions: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("\(downloadedCount) de \(tracks.count) descargados")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+            HStack(spacing: 10) {
+                Button {
+                    showDownloadAllConfirmation = true
+                } label: {
+                    Label("Descargar todo", systemImage: "arrow.down.circle")
+                        .font(.subheadline.weight(.semibold))
+                }
+                .buttonStyle(CompactButtonStyle())
+                .disabled(tracks.isEmpty)
+
+                Button {
+                    showRemoveDownloadsConfirmation = true
+                } label: {
+                    Text("Quitar descargas")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(downloadedCount > 0 ? Color.appError : .secondary)
+                }
+                .buttonStyle(.plain)
+                .disabled(downloadedCount == 0)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.white.opacity(0.05))
     }
 
     private var offlineNotice: some View {
@@ -146,29 +189,6 @@ struct ListDetailView: View {
             .padding(.vertical, 8)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Color.white.opacity(0.05))
-    }
-
-    private var offlineToggle: some View {
-        Toggle(isOn: Binding(
-            get: { isOfflineEnabled },
-            set: { enabled in
-                downloads.setOfflineList(listID: userList.id, enabled: enabled, catalog: catalog)
-            }
-        )) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Disponible sin conexi?n")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.white)
-                Text(offlineSummary)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .tint(Color.appAccent)
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .background(Color.white.opacity(0.05))
     }
 
     @ViewBuilder

@@ -133,8 +133,7 @@ struct LibraryTabView: View {
                             player: player
                         )
                     } label: {
-                        HStack(spacing: 10) {
-                            VStack(alignment: .leading, spacing: 2) {
+                        VStack(alignment: .leading, spacing: 2) {
                                 Text(userList.name)
                                     .font(.body)
                                     .foregroundStyle(.white)
@@ -143,13 +142,6 @@ struct LibraryTabView: View {
                                     .font(.subheadline)
                                     .foregroundStyle(.secondary)
                             }
-                            Spacer(minLength: 4)
-                            if downloads.isOfflineList(userList.id) {
-                                Image(systemName: "arrow.down.circle.fill")
-                                    .foregroundStyle(Color.appAccent)
-                                    .accessibilityLabel("Disponible sin conexión")
-                            }
-                        }
                         .padding(.vertical, 4)
                     }
                     .listRowBackground(Color.clear)

@@ -33,7 +33,6 @@ struct TrackRow: View {
                             .lineLimit(1)
                     }
                     Spacer(minLength: 8)
-                    downloadIndicator
                     if let duration = track.duration_seconds {
                         Text(duration.formattedDuration)
                             .font(.caption)
@@ -47,6 +46,8 @@ struct TrackRow: View {
             .buttonStyle(.plain)
             .disabled(!canPlay)
             .opacity(canPlay ? 1 : 0.45)
+
+            downloadButton
 
             Menu {
                 Button {
@@ -71,25 +72,56 @@ struct TrackRow: View {
     }
 
     @ViewBuilder
-    private var downloadIndicator: some View {
+    private var downloadButton: some View {
         switch downloads.state(for: track.id) {
         case .notDownloaded:
-            EmptyView()
+            Button {
+                downloads.startDownload(track: track, manual: true)
+            } label: {
+                Image(systemName: "arrow.down.circle")
+                    .font(.title3)
+                    .foregroundStyle(.white.opacity(0.85))
+                    .frame(width: 32, height: 44)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Descargar")
         case .downloading(let progress):
-            Text("\(Int((progress * 100).rounded()))%")
-                .font(.caption2.weight(.semibold))
-                .foregroundStyle(Color.appAccent)
-                .monospacedDigit()
+            Button {
+                downloads.cancelDownload(trackID: track.id)
+            } label: {
+                ZStack {
+                    Circle()
+                        .stroke(Color.white.opacity(0.2), lineWidth: 2)
+                    Circle()
+                        .trim(from: 0, to: max(0.02, progress))
+                        .stroke(Color.appAccent, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                    Image(systemName: "stop.fill")
+                        .font(.system(size: 8, weight: .bold))
+                        .foregroundStyle(.white)
+                }
+                .frame(width: 22, height: 22)
+                .frame(width: 32, height: 44)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Cancelar descarga")
         case .downloaded:
             Image(systemName: "checkmark.circle.fill")
-                .font(.subheadline)
+                .font(.title3)
                 .foregroundStyle(Color.appAccent)
+                .frame(width: 32, height: 44)
                 .accessibilityLabel("Descargado")
         case .failed:
-            Image(systemName: "exclamationmark.triangle.fill")
-                .font(.subheadline)
-                .foregroundStyle(Color.appError)
-                .accessibilityLabel("Error de descarga")
+            Button {
+                downloads.startDownload(track: track, manual: true)
+            } label: {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.title3)
+                    .foregroundStyle(Color.appError)
+                    .frame(width: 32, height: 44)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Reintentar descarga")
         }
     }
 }

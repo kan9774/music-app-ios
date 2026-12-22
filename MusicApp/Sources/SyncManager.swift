@@ -37,7 +37,6 @@ final class SyncManager: ObservableObject {
             } else {
                 try await incrementalSync(client: client)
             }
-            DownloadsManager.shared.syncOfflineLists(catalog: catalog)
         } catch is CancellationError {
             return
         } catch {
@@ -94,11 +93,6 @@ final class SyncManager: ObservableObject {
         if !removedTracks.isEmpty {
             DownloadsManager.shared.handleServerDeletedTracks(removedTracks)
         }
-        let newListIDs = Set(listsResponse.items.map { $0.id })
-        let removedLists = oldListIDs.subtracting(newListIDs)
-        if !removedLists.isEmpty {
-            DownloadsManager.shared.handleDeletedLists(removedLists)
-        }
     }
 
     // MARK: - Sincronización incremental
@@ -115,7 +109,6 @@ final class SyncManager: ObservableObject {
         var finalRevision = startRevision
         var pages = 0
         var deletedTrackIDs = Set<String>()
-        var deletedListIDs = Set<Int>()
 
         while true {
             pages += 1
@@ -145,12 +138,10 @@ final class SyncManager: ObservableObject {
                     snapshot.setListOrder(listID: change.id, trackIDs: items.map { $0.track.id })
                 } else {
                     snapshot.removeList(id: change.id)
-                    deletedListIDs.insert(change.id)
                 }
             }
             for id in page.deleted_list_ids ?? [] {
                 snapshot.removeList(id: id)
-                deletedListIDs.insert(id)
             }
 
             if let pageRevision = page.library_revision {
@@ -170,9 +161,6 @@ final class SyncManager: ObservableObject {
 
         if !deletedTrackIDs.isEmpty {
             DownloadsManager.shared.handleServerDeletedTracks(deletedTrackIDs)
-        }
-        if !deletedListIDs.isEmpty {
-            DownloadsManager.shared.handleDeletedLists(deletedListIDs)
         }
     }
 
