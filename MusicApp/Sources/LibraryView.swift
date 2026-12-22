@@ -12,6 +12,7 @@ struct LibraryTabView: View {
     let onOpenPlayer: () -> Void
     let onOpenSettings: () -> Void
     @ObservedObject private var catalog = LocalCatalog.shared
+    @ObservedObject private var downloads = DownloadsManager.shared
     @State private var section: LibrarySection = .lists
 
     init(
@@ -101,14 +102,22 @@ struct LibraryTabView: View {
                             player: player
                         )
                     } label: {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(userList.name)
-                                .font(.body)
-                                .foregroundStyle(.white)
-                                .lineLimit(1)
-                            Text("\(userList.track_count) \(userList.track_count == 1 ? "tema" : "temas")")
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
+                        HStack(spacing: 10) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(userList.name)
+                                    .font(.body)
+                                    .foregroundStyle(.white)
+                                    .lineLimit(1)
+                                Text("\(userList.track_count) \(userList.track_count == 1 ? "tema" : "temas")")
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer(minLength: 4)
+                            if downloads.isOfflineList(userList.id) {
+                                Image(systemName: "arrow.down.circle.fill")
+                                    .foregroundStyle(Color.appAccent)
+                                    .accessibilityLabel("Disponible sin conexión")
+                            }
                         }
                         .padding(.vertical, 4)
                     }

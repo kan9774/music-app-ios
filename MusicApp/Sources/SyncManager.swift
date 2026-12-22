@@ -37,6 +37,7 @@ final class SyncManager: ObservableObject {
             } else {
                 try await incrementalSync(client: client)
             }
+            DownloadsManager.shared.syncOfflineLists(catalog: catalog)
         } catch is CancellationError {
             return
         } catch {
@@ -48,6 +49,8 @@ final class SyncManager: ObservableObject {
 
     @MainActor
     private func fullSync(client: APIClient) async throws {
+        let oldTrackIDs = Set(catalog.tracks.map { $0.id })
+        let oldListIDs = Set(catalog.lists.map { $0.id })
         var allTracks: [Track] = []
         var seenTracks = Set<String>()
         var offset = 0
@@ -85,6 +88,17 @@ final class SyncManager: ObservableObject {
         snapshot.lists = listsResponse.items
         snapshot.listOrders = orders
         catalog.apply(snapshot)
+
+        let newTrackIDs = Set(allTracks.map { $0.id })
+        let removedTracks = oldTrackIDs.subtracting(newTrackIDs)
+        if !removedTracks.isEmpty {
+            DownloadsManager.shared.handleServerDeletedTracks(removedTracks)
+        }
+        let newListIDs = Set(listsResponse.items.map { $0.id })
+        let removedLists = oldListIDs.subtracting(newListIDs)
+        if !removedLists.isEmpty {
+            DownloadsManager.shared.handleDeletedLists(removedLists)
+        }
     }
 
     // MARK: - Sincronización incremental
@@ -100,6 +114,8 @@ final class SyncManager: ObservableObject {
         var since = startRevision
         var finalRevision = startRevision
         var pages = 0
+        var deletedTrackIDs = Set<String>()
+        var deletedListIDs = Set<Int>()
 
         while true {
             pages += 1
@@ -116,6 +132,7 @@ final class SyncManager: ObservableObject {
             }
             for id in page.deleted_track_ids ?? [] {
                 snapshot.removeTrack(id: id)
+                deletedTrackIDs.insert(id)
             }
 
             for change in page.lists ?? [] {
@@ -128,10 +145,12 @@ final class SyncManager: ObservableObject {
                     snapshot.setListOrder(listID: change.id, trackIDs: items.map { $0.track.id })
                 } else {
                     snapshot.removeList(id: change.id)
+                    deletedListIDs.insert(change.id)
                 }
             }
             for id in page.deleted_list_ids ?? [] {
                 snapshot.removeList(id: id)
+                deletedListIDs.insert(id)
             }
 
             if let pageRevision = page.library_revision {
@@ -148,6 +167,13 @@ final class SyncManager: ObservableObject {
         snapshot.lastSyncAt = Date()
         snapshot.sortTracks()
         catalog.apply(snapshot)
+
+        if !deletedTrackIDs.isEmpty {
+            DownloadsManager.shared.handleServerDeletedTracks(deletedTrackIDs)
+        }
+        if !deletedListIDs.isEmpty {
+            DownloadsManager.shared.handleDeletedLists(deletedListIDs)
+        }
     }
 
     @MainActor

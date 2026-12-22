@@ -29,6 +29,7 @@ final class DownloadsManager: NSObject, ObservableObject {
     @Published private(set) var states: [String: DownloadState] = [:]
     @Published private(set) var records: [String: DownloadRecord] = [:]
     @Published private(set) var usedSpaceBytes: Int64 = 0
+    @Published private(set) var offlineListIDs: Set<Int> = []
     @Published var wifiOnly: Bool = true {
         didSet {
             guard oldValue != wifiOnly else { return }
@@ -38,6 +39,7 @@ final class DownloadsManager: NSObject, ObservableObject {
     }
 
     private static let wifiOnlyKey = "downloads.wifiOnly"
+    private static let offlineListsKey = "downloads.offlineLists"
     private let maxRetries = 3
 
     private var configuration: ServerConfiguration?
@@ -87,6 +89,8 @@ final class DownloadsManager: NSObject, ObservableObject {
         let defaults = UserDefaults.standard
         let storedWifi = (defaults.object(forKey: Self.wifiOnlyKey) as? Bool) ?? true
         _wifiOnly = Published(initialValue: storedWifi)
+        let storedLists = Set(defaults.array(forKey: Self.offlineListsKey) as? [Int] ?? [])
+        _offlineListIDs = Published(initialValue: storedLists)
         super.init()
 
         Self.prepareDirectories()
@@ -346,6 +350,77 @@ final class DownloadsManager: NSObject, ObservableObject {
         try? FileManager.default.removeItem(at: Self.trackDirectory(for: trackID))
         removeResumeData(for: trackID)
         usedSpaceBytes = Self.calculateUsedSpace()
+    }
+
+    // MARK: - Listas disponibles sin conexión
+
+    func isOfflineList(_ listID: Int) -> Bool {
+        offlineListIDs.contains(listID)
+    }
+
+    func setOfflineList(listID: Int, enabled: Bool, catalog: LocalCatalog) {
+        if enabled {
+            offlineListIDs.insert(listID)
+        } else {
+            offlineListIDs.remove(listID)
+        }
+        persistOfflineLists()
+        syncOfflineLists(catalog: catalog)
+    }
+
+    private func persistOfflineLists() {
+        UserDefaults.standard.set(Array(offlineListIDs).sorted(), forKey: Self.offlineListsKey)
+    }
+
+    func handleDeletedLists(_ ids: Set<Int>) {
+        guard !ids.isEmpty else { return }
+        let before = offlineListIDs
+        offlineListIDs.subtract(ids)
+        if before != offlineListIDs {
+            persistOfflineLists()
+        }
+    }
+
+    func handleServerDeletedTracks(_ ids: Set<String>) {
+        guard !ids.isEmpty else { return }
+        for id in ids {
+            deleteDownload(trackID: id)
+        }
+    }
+
+    /// Deja en disco exactamente los temas de las listas marcadas (más los que
+    /// el usuario descargó a mano) y encola los que falten.
+    func syncOfflineLists(catalog: LocalCatalog) {
+        let validListIDs = Set(catalog.lists.map { $0.id })
+        let pruned = offlineListIDs.intersection(validListIDs)
+        if pruned != offlineListIDs {
+            offlineListIDs = pruned
+            persistOfflineLists()
+        }
+
+        var union = Set<String>()
+        var orderedTrackIDs: [String] = []
+        for list in catalog.lists where offlineListIDs.contains(list.id) {
+            for id in catalog.trackIDs(inList: list.id) where union.insert(id).inserted {
+                orderedTrackIDs.append(id)
+            }
+        }
+
+        let obsolete = records
+            .filter { !$0.value.manual && !union.contains($0.key) }
+            .map { $0.key }
+        for id in obsolete {
+            deleteDownload(trackID: id)
+        }
+
+        for (id, manual) in Array(pending) where !manual && !union.contains(id) {
+            pending.removeValue(forKey: id)
+        }
+
+        for id in orderedTrackIDs where records[id] == nil && tasks[id] == nil && pending[id] == nil {
+            guard let track = catalog.track(id: id) else { continue }
+            startDownload(track: track, manual: false)
+        }
     }
 
     // MARK: - Wi-Fi y red
