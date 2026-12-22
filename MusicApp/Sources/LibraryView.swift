@@ -8,6 +8,7 @@ enum LibrarySection: Hashable {
 struct LibraryTabView: View {
     let configuration: ServerConfiguration
     @ObservedObject var player: AudioPlayerModel
+    @ObservedObject var sync: SyncManager
     let onOpenPlayer: () -> Void
     let onOpenSettings: () -> Void
     @ObservedObject private var catalog = LocalCatalog.shared
@@ -16,11 +17,13 @@ struct LibraryTabView: View {
     init(
         configuration: ServerConfiguration,
         player: AudioPlayerModel,
+        sync: SyncManager,
         onOpenPlayer: @escaping () -> Void,
         onOpenSettings: @escaping () -> Void
     ) {
         self.configuration = configuration
         self.player = player
+        self.sync = sync
         self.onOpenPlayer = onOpenPlayer
         self.onOpenSettings = onOpenSettings
     }
@@ -58,12 +61,35 @@ struct LibraryTabView: View {
         .tabPlayerInset(player: player, configuration: configuration, onOpenPlayer: onOpenPlayer)
     }
 
+    private var syncStatusView: some View {
+        VStack(spacing: 12) {
+            if sync.isSyncing {
+                ProgressView()
+                    .tint(Color.appAccent)
+            } else if let error = sync.lastError {
+                Text(error)
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(Color.appError)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button("Reintentar") {
+                    Task { await sync.sync(force: true) }
+                }
+                .buttonStyle(CompactButtonStyle())
+            }
+        }
+        .padding()
+    }
+
     @ViewBuilder
     private var listsContent: some View {
         if catalog.lists.isEmpty {
             Spacer()
-            Text("Todavía no hay listas propias.")
-                .foregroundStyle(.secondary)
+            if sync.isSyncing || sync.lastError != nil {
+                syncStatusView
+            } else {
+                Text("Todavía no hay listas propias.")
+                    .foregroundStyle(.secondary)
+            }
             Spacer()
         } else {
             List {
@@ -91,14 +117,21 @@ struct LibraryTabView: View {
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
+            .refreshable {
+                await sync.sync(force: true)
+            }
         }
     }
 
     @ViewBuilder
     private var content: some View {
         if catalog.tracks.isEmpty {
-            Text("No hay temas para mostrar.")
-                .foregroundStyle(.secondary)
+            if sync.isSyncing || sync.lastError != nil {
+                syncStatusView
+            } else {
+                Text("No hay temas para mostrar.")
+                    .foregroundStyle(.secondary)
+            }
         } else {
             List {
                 ForEach(Array(catalog.tracks.enumerated()), id: \.element.id) { index, track in
@@ -117,6 +150,9 @@ struct LibraryTabView: View {
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
+            .refreshable {
+                await sync.sync(force: true)
+            }
         }
     }
 

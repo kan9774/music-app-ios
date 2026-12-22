@@ -4,15 +4,25 @@ struct MainView: View {
     let configuration: ServerConfiguration
     @ObservedObject var session: AppSession
     @StateObject private var player = AudioPlayerModel()
+    @StateObject private var sync: SyncManager
+    @ObservedObject private var network = NetworkMonitor.shared
+    @Environment(\.scenePhase) private var scenePhase
     @State private var selectedTab = 0
     @State private var showPlayer = false
     @State private var showSettings = false
+
+    init(configuration: ServerConfiguration, session: AppSession) {
+        self.configuration = configuration
+        _session = ObservedObject(wrappedValue: session)
+        _sync = StateObject(wrappedValue: SyncManager(configuration: configuration))
+    }
 
     var body: some View {
         TabView(selection: $selectedTab) {
             HomeTabView(
                 configuration: configuration,
                 player: player,
+                sync: sync,
                 onOpenPlayer: { showPlayer = true },
                 onOpenSettings: { showSettings = true }
             )
@@ -35,6 +45,7 @@ struct MainView: View {
             LibraryTabView(
                 configuration: configuration,
                 player: player,
+                sync: sync,
                 onOpenPlayer: { showPlayer = true },
                 onOpenSettings: { showSettings = true }
             )
@@ -51,6 +62,19 @@ struct MainView: View {
         }
         .sheet(isPresented: $showSettings) {
             SettingsView(session: session)
+        }
+        .task {
+            await sync.sync()
+        }
+        .onChange(of: scenePhase) { newPhase in
+            if newPhase == .active {
+                Task { await sync.sync() }
+            }
+        }
+        .onChange(of: network.isConnected) { connected in
+            if connected {
+                Task { await sync.sync() }
+            }
         }
     }
 }

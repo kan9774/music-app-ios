@@ -3,6 +3,7 @@ import SwiftUI
 struct HomeTabView: View {
     let configuration: ServerConfiguration
     @ObservedObject var player: AudioPlayerModel
+    @ObservedObject var sync: SyncManager
     let onOpenPlayer: () -> Void
     let onOpenSettings: () -> Void
     @ObservedObject private var catalog = LocalCatalog.shared
@@ -11,11 +12,13 @@ struct HomeTabView: View {
     init(
         configuration: ServerConfiguration,
         player: AudioPlayerModel,
+        sync: SyncManager,
         onOpenPlayer: @escaping () -> Void,
         onOpenSettings: @escaping () -> Void
     ) {
         self.configuration = configuration
         self.player = player
+        self.sync = sync
         self.onOpenPlayer = onOpenPlayer
         self.onOpenSettings = onOpenSettings
     }
@@ -42,6 +45,9 @@ struct HomeTabView: View {
                     .padding(.top, 8)
                     .padding(.bottom, 24)
                 }
+                .refreshable {
+                    await sync.sync(force: true)
+                }
             }
             .navigationTitle("Inicio")
             .toolbarBackground(Color.appBackground, for: .navigationBar)
@@ -62,7 +68,24 @@ struct HomeTabView: View {
                 .font(.title2.bold())
                 .foregroundStyle(.white)
 
-            if listenNowTracks.isEmpty {
+            if listenNowTracks.isEmpty && sync.isSyncing {
+                ProgressView()
+                    .tint(Color.appAccent)
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .padding(.vertical, 12)
+            } else if let error = sync.lastError, listenNowTracks.isEmpty {
+                VStack(spacing: 10) {
+                    Text(error)
+                        .font(.footnote)
+                        .foregroundStyle(Color.appError)
+                        .multilineTextAlignment(.center)
+                    Button("Reintentar") {
+                        Task { await sync.sync(force: true) }
+                    }
+                    .buttonStyle(CompactButtonStyle())
+                }
+                .frame(maxWidth: .infinity)
+            } else if listenNowTracks.isEmpty {
                 Text("Todavía no agregaste temas a tu biblioteca.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
@@ -102,7 +125,24 @@ struct HomeTabView: View {
                 .font(.title2.bold())
                 .foregroundStyle(.white)
 
-            if catalog.lists.isEmpty {
+            if catalog.lists.isEmpty && sync.isSyncing {
+                ProgressView()
+                    .tint(Color.appAccent)
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .padding(.vertical, 12)
+            } else if let error = sync.lastError, catalog.lists.isEmpty {
+                VStack(spacing: 10) {
+                    Text(error)
+                        .font(.footnote)
+                        .foregroundStyle(Color.appError)
+                        .multilineTextAlignment(.center)
+                    Button("Reintentar") {
+                        Task { await sync.sync(force: true) }
+                    }
+                    .buttonStyle(CompactButtonStyle())
+                }
+                .frame(maxWidth: .infinity)
+            } else if catalog.lists.isEmpty {
                 Text("Todavía no hay listas propias.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
