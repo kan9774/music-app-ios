@@ -239,7 +239,7 @@ final class YouTubeDownloadsManager: ObservableObject {
                     guard let self = self else { return }
                     self.enqueueInFlight.remove(videoID)
                     guard var request = self.requests[videoID] else { return }
-                    let status = response.results.first { $0.video_id == videoID }?.status
+                    let status = response.results.first { $0.video_id == videoID }?.status ?? ""
                     switch status {
                     case "queued", "already_queued":
                         if request.phase != .downloading {
