@@ -162,7 +162,8 @@ struct HomeTabView: View {
                                 player.play(
                                     tracks: listenNowTracks,
                                     startAt: index,
-                                    configuration: configuration
+                                    configuration: configuration,
+                                    title: "Escuchar ahora"
                                 )
                             },
                             onRemove: isUsingHistory ? {

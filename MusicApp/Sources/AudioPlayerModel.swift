@@ -26,6 +26,7 @@ final class AudioPlayerModel: ObservableObject {
     @Published private(set) var duration: Double = 0
     @Published private(set) var shuffleEnabled = false
     @Published private(set) var repeatMode: RepeatMode = .off
+    @Published private(set) var queueTitle = "Reproduciendo"
 
     var isPlaying: Bool {
         if case .playing = state {
@@ -44,6 +45,22 @@ final class AudioPlayerModel: ObservableObject {
         guard let position = orderPosition, !order.isEmpty else { return false }
         if position > 0 { return true }
         return repeatMode == .all
+    }
+
+    /// Temas que siguen después del actual según el orden efectivo (aleatorio incluido).
+    var upcomingTracks: [Track] {
+        upcomingIndices.compactMap { queue.indices.contains($0) ? queue[$0] : nil }
+    }
+
+    private var upcomingIndices: [Int] {
+        guard let position = orderPosition, !order.isEmpty else { return [] }
+        return Array(order.dropFirst(position + 1))
+    }
+
+    func playFromUpcoming(at upcomingIndex: Int) {
+        let indices = upcomingIndices
+        guard indices.indices.contains(upcomingIndex) else { return }
+        loadTrack(at: indices[upcomingIndex])
     }
 
     private var configuration: ServerConfiguration?
@@ -73,9 +90,16 @@ final class AudioPlayerModel: ObservableObject {
 
     // MARK: - Reproducción
 
-    func play(tracks: [Track], startAt index: Int, configuration: ServerConfiguration) {
+    func play(
+        tracks: [Track],
+        startAt index: Int,
+        configuration: ServerConfiguration,
+        title: String? = nil
+    ) {
         guard tracks.indices.contains(index) else { return }
         self.configuration = configuration
+        let trimmedTitle = title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        queueTitle = trimmedTitle.isEmpty ? "Reproduciendo" : trimmedTitle
         queue = tracks
         currentIndex = index
         rebuildOrder(keepingCurrent: true)

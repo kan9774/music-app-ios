@@ -5,11 +5,16 @@ struct PlayerView: View {
     let configuration: ServerConfiguration
     @Environment(\.dismiss) private var dismiss
     @State private var artworkColor: Color?
+    @State private var showQueue = false
 
     var body: some View {
         ZStack {
             LinearGradient(
-                colors: [artworkColor ?? Color.appBackground, Color.appBackground],
+                colors: [
+                    artworkColor ?? Color(white: 0.16),
+                    Color.appBackground,
+                    Color.black
+                ],
                 startPoint: .top,
                 endPoint: .bottom
             )
@@ -19,63 +24,43 @@ struct PlayerView: View {
             GeometryReader { geometry in
                 ScrollView {
                     VStack(spacing: 18) {
-                        HStack {
-                            Button {
-                                dismiss()
-                            } label: {
-                                Image(systemName: "chevron.down")
-                                    .font(.title3.weight(.semibold))
-                                    .foregroundStyle(.white)
-                                    .frame(width: 44, height: 44, alignment: .leading)
-                            }
-                            Spacer()
-                            Text("Reproduciendo")
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(.secondary)
-                            Spacer()
-                            Color.clear.frame(width: 44, height: 44)
-                        }
+                        topBar
 
                         if let track = player.currentTrack {
-                            let coverSize = max(220, geometry.size.width - 40)
+                            let coverSize = max(200, min(geometry.size.width - 48, 380))
                             CoverImage(
                                 track: track,
                                 pixelSize: 600,
                                 displaySize: coverSize,
                                 configuration: configuration
                             )
-                            .cornerRadius(10)
-                            .shadow(color: .black.opacity(0.45), radius: 16, y: 8)
+                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .shadow(color: .black.opacity(0.45), radius: 18, y: 10)
+                            .padding(.top, 4)
 
-                            VStack(spacing: 4) {
+                            VStack(alignment: .leading, spacing: 4) {
                                 Text(track.title)
-                                    .font(.title3.bold())
+                                    .font(.title2.bold())
                                     .foregroundStyle(.white)
-                                    .multilineTextAlignment(.center)
                                     .lineLimit(2)
+                                    .multilineTextAlignment(.leading)
                                 Text(track.displayArtist)
                                     .font(.subheadline)
-                                    .foregroundStyle(.secondary)
-                                    .multilineTextAlignment(.center)
+                                    .foregroundStyle(.white.opacity(0.65))
                                     .lineLimit(1)
                             }
-                            .padding(.horizontal, 4)
+                            .frame(maxWidth: .infinity, alignment: .leading)
 
-                            VStack(spacing: 4) {
-                                Slider(
-                                    value: Binding(
-                                        get: {
-                                            let upper = max(player.duration, 0.01)
-                                            return min(max(player.currentTime, 0), upper)
-                                        },
-                                        set: { newValue in
-                                            player.seek(to: newValue)
-                                        }
-                                    ),
-                                    in: 0...max(player.duration, 0.01)
-                                )
-                                .tint(Color.appAccent)
-                                .disabled(player.duration <= 0)
+                            VStack(spacing: 6) {
+                                ThinProgressBar(
+                                    progress: player.duration > 0
+                                        ? min(max(player.currentTime / player.duration, 0), 1)
+                                        : 0
+                                ) { fraction in
+                                    guard player.duration > 0 else { return }
+                                    player.seek(to: fraction * player.duration)
+                                }
+                                .frame(height: 22)
 
                                 HStack {
                                     Text(player.currentTime.formattedDuration)
@@ -85,69 +70,10 @@ struct PlayerView: View {
                                         .monospacedDigit()
                                 }
                                 .font(.caption2)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.white.opacity(0.6))
                             }
 
-                            HStack(spacing: 24) {
-                                Button {
-                                    player.toggleShuffle()
-                                } label: {
-                                    Image(systemName: "shuffle")
-                                        .font(.title3)
-                                        .foregroundStyle(player.shuffleEnabled ? Color.appAccent : Color.secondary)
-                                }
-                                .accessibilityLabel("Aleatorio")
-
-                                Button {
-                                    player.previous()
-                                } label: {
-                                    Image(systemName: "backward.fill")
-                                        .font(.title2)
-                                        .foregroundStyle(player.hasPrevious ? Color.white : Color.secondary)
-                                }
-                                .disabled(!player.hasPrevious)
-                                .accessibilityLabel("Anterior")
-
-                                Button {
-                                    player.togglePlayPause()
-                                } label: {
-                                    if case .loading = player.state {
-                                        ProgressView()
-                                            .tint(Color.appBackgroundDark)
-                                            .frame(width: 64, height: 64)
-                                            .background(Color.appAccent)
-                                            .clipShape(Circle())
-                                    } else {
-                                        Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-                                            .font(.system(size: 28))
-                                            .foregroundStyle(Color.appBackgroundDark)
-                                            .frame(width: 64, height: 64)
-                                            .background(Color.appAccent)
-                                            .clipShape(Circle())
-                                    }
-                                }
-                                .accessibilityLabel(player.isPlaying ? "Pausa" : "Reproducir")
-
-                                Button {
-                                    player.next()
-                                } label: {
-                                    Image(systemName: "forward.fill")
-                                        .font(.title2)
-                                        .foregroundStyle(player.hasNext ? Color.white : Color.secondary)
-                                }
-                                .disabled(!player.hasNext)
-                                .accessibilityLabel("Siguiente")
-
-                                Button {
-                                    player.cycleRepeatMode()
-                                } label: {
-                                    Image(systemName: player.repeatMode == .one ? "repeat.1" : "repeat")
-                                        .font(.title3)
-                                        .foregroundStyle(player.repeatMode == .off ? Color.secondary : Color.appAccent)
-                                }
-                                .accessibilityLabel("Repetir")
-                            }
-                            .padding(.top, 6)
+                            controls
 
                             if case .error(let message) = player.state {
                                 Text(message)
@@ -156,14 +82,32 @@ struct PlayerView: View {
                                     .multilineTextAlignment(.center)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
+
+                            Button {
+                                showQueue = true
+                            } label: {
+                                HStack(spacing: 8) {
+                                    Image(systemName: "list.bullet")
+                                    Text("Cola")
+                                }
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 18)
+                                .padding(.vertical, 10)
+                                .background(
+                                    Capsule().fill(Color.white.opacity(0.12))
+                                )
+                            }
+                            .accessibilityLabel("Cola")
+                            .padding(.top, 2)
                         } else {
                             Text("No hay ningún tema reproduciéndose.")
                                 .foregroundStyle(.secondary)
                                 .padding(.top, 80)
                         }
                     }
-                    .padding(.horizontal, 20)
-                    .padding(.bottom, 24)
+                    .padding(.horizontal, 24)
+                    .padding(.bottom, 28)
                 }
             }
         }
@@ -178,6 +122,223 @@ struct PlayerView: View {
             guard !Task.isCancelled, player.currentTrack?.id == track.id else { return }
             artworkColor = color
         }
+        .sheet(isPresented: $showQueue) {
+            QueueSheet(player: player, configuration: configuration)
+        }
+    }
+
+    private var topBar: some View {
+        HStack {
+            Button {
+                dismiss()
+            } label: {
+                Image(systemName: "chevron.down")
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 44, height: 44, alignment: .leading)
+            }
+            .accessibilityLabel("Cerrar reproductor")
+
+            Spacer(minLength: 4)
+
+            Text(player.queueTitle)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+
+            Spacer(minLength: 4)
+
+            Menu {
+                Button {
+                    showQueue = true
+                } label: {
+                    Label("Ver cola", systemImage: "list.bullet")
+                }
+                Button(role: .cancel) {
+                    dismiss()
+                } label: {
+                    Label("Cerrar", systemImage: "chevron.down")
+                }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 44, height: 44, alignment: .trailing)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Más opciones")
+        }
+    }
+
+    private var controls: some View {
+        HStack(spacing: 26) {
+            Button {
+                player.toggleShuffle()
+            } label: {
+                Image(systemName: "shuffle")
+                    .font(.title3)
+                    .foregroundStyle(player.shuffleEnabled ? Color.appAccent : Color.white.opacity(0.7))
+            }
+            .accessibilityLabel("Aleatorio")
+
+            Button {
+                player.previous()
+            } label: {
+                Image(systemName: "backward.fill")
+                    .font(.title2)
+                    .foregroundStyle(player.hasPrevious ? Color.white : Color.white.opacity(0.3))
+            }
+            .disabled(!player.hasPrevious)
+            .accessibilityLabel("Anterior")
+
+            Button {
+                player.togglePlayPause()
+            } label: {
+                if case .loading = player.state {
+                    ProgressView()
+                        .tint(Color.appBackground)
+                        .frame(width: 68, height: 68)
+                        .background(Color.white)
+                        .clipShape(Circle())
+                } else {
+                    Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
+                        .font(.system(size: 28, weight: .semibold))
+                        .foregroundStyle(Color.appBackground)
+                        .frame(width: 68, height: 68)
+                        .background(Color.white)
+                        .clipShape(Circle())
+                }
+            }
+            .accessibilityLabel(player.isPlaying ? "Pausa" : "Reproducir")
+
+            Button {
+                player.next()
+            } label: {
+                Image(systemName: "forward.fill")
+                    .font(.title2)
+                    .foregroundStyle(player.hasNext ? Color.white : Color.white.opacity(0.3))
+            }
+            .disabled(!player.hasNext)
+            .accessibilityLabel("Siguiente")
+
+            Button {
+                player.cycleRepeatMode()
+            } label: {
+                Image(systemName: player.repeatMode == .one ? "repeat.1" : "repeat")
+                    .font(.title3)
+                    .foregroundStyle(player.repeatMode == .off ? Color.white.opacity(0.7) : Color.appAccent)
+            }
+            .accessibilityLabel("Repetir")
+        }
+        .padding(.top, 4)
+    }
+}
+
+struct ThinProgressBar: View {
+    let progress: Double
+    let onSeek: (Double) -> Void
+    @State private var isDragging = false
+    @State private var dragValue: Double = 0
+
+    var body: some View {
+        GeometryReader { geometry in
+            let width = max(geometry.size.width, 1)
+            let value = isDragging ? dragValue : min(max(progress, 0), 1)
+            ZStack(alignment: .leading) {
+                Capsule()
+                    .fill(Color.white.opacity(0.22))
+                    .frame(height: 4)
+                Capsule()
+                    .fill(Color.white)
+                    .frame(width: width * CGFloat(value), height: 4)
+            }
+            .frame(maxHeight: .infinity, alignment: .center)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { gesture in
+                        isDragging = true
+                        dragValue = min(max(Double(gesture.location.x / width), 0), 1)
+                    }
+                    .onEnded { gesture in
+                        let fraction = min(max(Double(gesture.location.x / width), 0), 1)
+                        dragValue = fraction
+                        isDragging = false
+                        onSeek(fraction)
+                    }
+            )
+        }
+    }
+}
+
+struct QueueSheet: View {
+    @ObservedObject var player: AudioPlayerModel
+    let configuration: ServerConfiguration
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationView {
+            ZStack {
+                AppBackground()
+                let upcoming = player.upcomingTracks
+                if upcoming.isEmpty {
+                    Text("No hay más temas en la cola.")
+                        .foregroundStyle(.secondary)
+                } else {
+                    List {
+                        ForEach(Array(upcoming.enumerated()), id: \.offset) { index, track in
+                            Button {
+                                player.playFromUpcoming(at: index)
+                            } label: {
+                                HStack(spacing: 12) {
+                                    CoverImage(
+                                        track: track,
+                                        pixelSize: 96,
+                                        displaySize: 48,
+                                        configuration: configuration
+                                    )
+                                    .cornerRadius(6)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(track.title)
+                                            .font(.body)
+                                            .foregroundStyle(.white)
+                                            .lineLimit(1)
+                                        Text(track.displayArtist)
+                                            .font(.subheadline)
+                                            .foregroundStyle(.secondary)
+                                            .lineLimit(1)
+                                    }
+                                    Spacer(minLength: 8)
+                                    Image(systemName: "line.3.horizontal")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                                .padding(.vertical, 4)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .listRowBackground(Color.clear)
+                        }
+                    }
+                    .listStyle(.plain)
+                    .scrollContentBackground(.hidden)
+                }
+            }
+            .navigationTitle("Próximos temas")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(Color.appBackground, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
+            .toolbarColorScheme(.dark, for: .navigationBar)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button("Listo") {
+                        dismiss()
+                    }
+                }
+            }
+        }
+        .navigationViewStyle(.stack)
+        .preferredColorScheme(.dark)
     }
 }
 

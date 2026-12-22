@@ -160,7 +160,12 @@ struct LibraryTabView: View {
                 }
                 ForEach(Array(model.tracks.enumerated()), id: \.element.id) { index, track in
                     TrackRow(track: track, configuration: configuration) {
-                        player.play(tracks: model.tracks, startAt: index, configuration: configuration)
+                        player.play(
+                            tracks: model.tracks,
+                            startAt: index,
+                            configuration: configuration,
+                            title: "Canciones"
+                        )
                     }
                     .listRowBackground(Color.clear)
                     .onAppear {
@@ -298,7 +303,12 @@ struct SearchTabView: View {
             List {
                 ForEach(Array(model.tracks.enumerated()), id: \.element.id) { index, track in
                     TrackRow(track: track, configuration: configuration) {
-                        player.play(tracks: model.tracks, startAt: index, configuration: configuration)
+                        player.play(
+                            tracks: model.tracks,
+                            startAt: index,
+                            configuration: configuration,
+                            title: "Buscar"
+                        )
                     }
                     .listRowBackground(Color.clear)
                     .onAppear {
