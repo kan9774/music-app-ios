@@ -4,10 +4,17 @@ struct PlayerView: View {
     @ObservedObject var player: AudioPlayerModel
     let configuration: ServerConfiguration
     @Environment(\.dismiss) private var dismiss
+    @State private var artworkColor: Color?
 
     var body: some View {
         ZStack {
-            AppBackground()
+            LinearGradient(
+                colors: [artworkColor ?? Color.appBackground, Color.appBackground],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .ignoresSafeArea()
+            .animation(.easeInOut(duration: 0.35), value: artworkColor)
 
             GeometryReader { geometry in
                 ScrollView {
@@ -159,6 +166,17 @@ struct PlayerView: View {
                     .padding(.bottom, 24)
                 }
             }
+        }
+        .task(id: "\(player.currentTrack?.id ?? "")-\(player.currentTrack?.revision ?? 0)") {
+            artworkColor = nil
+            guard let track = player.currentTrack else { return }
+            let color = await CoverCache.shared.averageColor(
+                for: track,
+                size: 300,
+                configuration: configuration
+            )
+            guard !Task.isCancelled, player.currentTrack?.id == track.id else { return }
+            artworkColor = color
         }
     }
 }
