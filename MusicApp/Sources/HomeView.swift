@@ -28,37 +28,34 @@ final class HomeModel: ObservableObject {
         listsError = nil
         tracksError = nil
 
-        async let listsResult: Result<ListsResponse, Error> = capture { try await self.client.fetchLists() }
-        async let tracksResult: Result<TracksPage, Error> = capture {
-            try await self.client.fetchTracks(limit: 10, offset: 0)
-        }
-
-        let (listsOutcome, tracksOutcome) = await (listsResult, tracksResult)
-        guard requestID == newRequestID else { return }
-
-        switch listsOutcome {
-        case .success(let response):
+        do {
+            let response = try await client.fetchLists()
+            guard requestID == newRequestID else { return }
             lists = response.items
-        case .failure(let error):
+        } catch is CancellationError {
+            guard requestID == newRequestID else { return }
+            isLoading = false
+            return
+        } catch {
+            guard requestID == newRequestID else { return }
             listsError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }
 
-        switch tracksOutcome {
-        case .success(let page):
+        do {
+            let page = try await client.fetchTracks(limit: 10, offset: 0)
+            guard requestID == newRequestID else { return }
             latestTracks = page.items
-        case .failure(let error):
+        } catch is CancellationError {
+            guard requestID == newRequestID else { return }
+            isLoading = false
+            return
+        } catch {
+            guard requestID == newRequestID else { return }
             tracksError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }
 
+        guard requestID == newRequestID else { return }
         isLoading = false
-    }
-}
-
-private func capture<T>(_ operation: @escaping () async throws -> T) async -> Result<T, Error> {
-    do {
-        return .success(try await operation())
-    } catch {
-        return .failure(error)
     }
 }
 
@@ -155,6 +152,9 @@ struct HomeTabView: View {
             } else {
                 VStack(spacing: 0) {
                     ForEach(Array(listenNowTracks.enumerated()), id: \.element.id) { index, track in
+                        let removeAction: (() -> Void)? = isUsingHistory
+                            ? { PlayHistory.shared.remove(track) }
+                            : nil
                         ListenNowRow(
                             track: track,
                             configuration: configuration,
@@ -166,9 +166,7 @@ struct HomeTabView: View {
                                     title: "Escuchar ahora"
                                 )
                             },
-                            onRemove: isUsingHistory ? {
-                                PlayHistory.shared.remove(track)
-                            } : nil
+                            onRemove: removeAction
                         )
                         if index < listenNowTracks.count - 1 {
                             Divider()
@@ -285,7 +283,6 @@ struct HomeListCard: View {
     let configuration: ServerConfiguration
     @ObservedObject var player: AudioPlayerModel
     @State private var coverTrack: Track?
-    @State private var didLoadCover = false
 
     private let cardSize: CGFloat = 150
 
@@ -333,8 +330,6 @@ struct HomeListCard: View {
         }
         .buttonStyle(.plain)
         .task(id: "\(userList.id)-\(userList.revision ?? 0)") {
-            guard !didLoadCover else { return }
-            didLoadCover = true
             let client = APIClient(configuration: configuration)
             if let page = try? await client.fetchListItems(listID: userList.id, limit: 1, offset: 0) {
                 coverTrack = page.items.first?.track
