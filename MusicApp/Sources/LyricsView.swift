@@ -11,7 +11,7 @@ struct LyricsView: View {
         ZStack {
             LinearGradient(
                 colors: [
-                    artworkColor ?? Color(white: 0.16),
+                    artworkColor ?? Color.appBackground,
                     Color.appBackground,
                     Color.black
                 ],

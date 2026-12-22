@@ -19,7 +19,7 @@ struct PlayerView: View {
         ZStack {
             LinearGradient(
                 colors: [
-                    artworkColor ?? Color(white: 0.16),
+                    artworkColor ?? Color.appBackground,
                     Color.appBackground,
                     Color.black
                 ],
@@ -399,7 +399,7 @@ struct MiniPlayerBar: View {
 
     var body: some View {
         if let track = player.currentTrack {
-            let cardColor = artworkColor ?? Color(white: 0.16)
+            let cardColor = artworkColor ?? Color.appBackground
             HStack(spacing: 10) {
                 Button(action: onOpen) {
                     HStack(spacing: 10) {
