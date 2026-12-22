@@ -1,4 +1,4 @@
-﻿import SwiftUI
+import SwiftUI
 
 enum LibrarySection: String, CaseIterable, Identifiable {
     case music = "Música"
