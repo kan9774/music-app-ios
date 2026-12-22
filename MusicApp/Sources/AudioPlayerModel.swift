@@ -22,11 +22,12 @@ final class AudioPlayerModel: ObservableObject {
     @Published private(set) var currentTrack: Track?
     @Published private(set) var queue: [Track] = []
     @Published private(set) var currentIndex: Int?
-    @Published private(set) var currentTime: Double = 0
-    @Published private(set) var duration: Double = 0
     @Published private(set) var shuffleEnabled = false
     @Published private(set) var repeatMode: RepeatMode = .off
     @Published private(set) var queueTitle = "Reproduciendo"
+
+    /// Tiempo de reproducción aislado para no recalcular las vistas que no lo muestran.
+    let playback = PlaybackClock()
 
     var isPlaying: Bool {
         if case .playing = state {
@@ -235,14 +236,14 @@ final class AudioPlayerModel: ObservableObject {
 
     func seek(to seconds: Double) {
         guard let player = player else { return }
-        let upper = duration > 0 ? duration : seconds
+        let upper = playback.duration > 0 ? playback.duration : seconds
         let clamped = min(max(seconds, 0), upper)
-        currentTime = clamped
+        playback.setTime(clamped)
         let time = CMTime(seconds: clamped, preferredTimescale: 600)
         player.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
             DispatchQueue.main.async {
                 guard let self = self else { return }
-                self.currentTime = clamped
+                self.playback.setTime(clamped)
                 self.updateNowPlaying(rate: self.isPlaying ? 1.0 : 0)
             }
         }
@@ -264,8 +265,7 @@ final class AudioPlayerModel: ObservableObject {
         if let position = order.firstIndex(of: index) {
             orderPosition = position
         }
-        currentTime = 0
-        duration = track.duration_seconds ?? 0
+        playback.reset(time: 0, duration: track.duration_seconds ?? 0)
         state = .loading
 
         let url: URL
@@ -296,7 +296,7 @@ final class AudioPlayerModel: ObservableObject {
                 case .readyToPlay:
                     let itemDuration = observedItem.duration.seconds
                     if itemDuration.isFinite && itemDuration > 0 {
-                        self.duration = itemDuration
+                        self.playback.setDuration(itemDuration)
                     }
                     self.state = .playing
                     self.updateNowPlaying(rate: 1.0)
@@ -316,15 +316,15 @@ final class AudioPlayerModel: ObservableObject {
         player = newPlayer
 
         timeObserver = newPlayer.addPeriodicTimeObserver(
-            forInterval: CMTime(seconds: 0.5, preferredTimescale: 600),
+            forInterval: CMTime(seconds: 0.25, preferredTimescale: 600),
             queue: .main
         ) { [weak self] time in
             guard let self = self else { return }
             if time.seconds.isFinite && time.seconds >= 0 {
-                self.currentTime = time.seconds
+                self.playback.updateTime(time.seconds)
             }
             if let itemDuration = self.currentItem?.duration.seconds, itemDuration.isFinite, itemDuration > 0 {
-                self.duration = itemDuration
+                self.playback.setDuration(itemDuration)
             }
         }
 
@@ -365,7 +365,7 @@ final class AudioPlayerModel: ObservableObject {
 
     private func replayCurrentTrack() {
         guard let player = player else { return }
-        currentTime = 0
+        playback.setTime(0)
         player.seek(to: .zero, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] finished in
             DispatchQueue.main.async {
                 guard let self = self else { return }
@@ -388,8 +388,8 @@ final class AudioPlayerModel: ObservableObject {
         if isPlaying {
             state = .paused
         }
-        if duration > 0 {
-            currentTime = duration
+        if playback.duration > 0 {
+            playback.setTime(playback.duration)
         }
         updateNowPlaying(rate: 0)
     }
@@ -533,10 +533,10 @@ final class AudioPlayerModel: ObservableObject {
             MPMediaItemPropertyArtist: track.displayArtist,
             MPMediaItemPropertyAlbumTitle: track.displayAlbum,
             MPNowPlayingInfoPropertyPlaybackRate: rate,
-            MPNowPlayingInfoPropertyElapsedPlaybackTime: currentTime
+            MPNowPlayingInfoPropertyElapsedPlaybackTime: playback.currentTime
         ]
-        if duration > 0 {
-            info[MPMediaItemPropertyPlaybackDuration] = duration
+        if playback.duration > 0 {
+            info[MPMediaItemPropertyPlaybackDuration] = playback.duration
         }
         if let artwork = currentArtwork {
             info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: artwork.size) { _ in artwork }

@@ -64,26 +64,8 @@ struct PlayerView: View {
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
 
-                            VStack(spacing: 6) {
-                                ThinProgressBar(
-                                    progress: player.duration > 0
-                                        ? min(max(player.currentTime / player.duration, 0), 1)
-                                        : 0
-                                ) { fraction in
-                                    guard player.duration > 0 else { return }
-                                    player.seek(to: fraction * player.duration)
-                                }
-                                .frame(height: 22)
-
-                                HStack {
-                                    Text(player.currentTime.formattedDuration)
-                                        .monospacedDigit()
-                                    Spacer()
-                                    Text(player.duration.formattedDuration)
-                                        .monospacedDigit()
-                                }
-                                .font(.caption2)
-                                .foregroundStyle(.white.opacity(0.6))
+                            PlaybackProgressSection(playback: player.playback) { seconds in
+                                player.seek(to: seconds)
                             }
 
                             controls
@@ -290,6 +272,35 @@ struct PlayerView: View {
             .accessibilityLabel("Repetir")
         }
         .padding(.top, 4)
+    }
+}
+
+struct PlaybackProgressSection: View {
+    @ObservedObject var playback: PlaybackClock
+    let onSeek: (Double) -> Void
+
+    var body: some View {
+        VStack(spacing: 6) {
+            ThinProgressBar(
+                progress: playback.duration > 0
+                    ? min(max(playback.currentTime / playback.duration, 0), 1)
+                    : 0
+            ) { fraction in
+                guard playback.duration > 0 else { return }
+                onSeek(fraction * playback.duration)
+            }
+            .frame(height: 22)
+
+            HStack {
+                Text(playback.currentTime.formattedDuration)
+                    .monospacedDigit()
+                Spacer()
+                Text(playback.duration.formattedDuration)
+                    .monospacedDigit()
+            }
+            .font(.caption2)
+            .foregroundStyle(.white.opacity(0.6))
+        }
     }
 }
 
