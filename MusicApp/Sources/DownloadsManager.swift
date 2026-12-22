@@ -49,7 +49,6 @@ final class DownloadsManager: NSObject, ObservableObject {
     private var pending: [String: Bool] = [:]
     private var desiredManual: [String: Bool] = [:]
     private var attempts: [String: Int] = [:]
-    private var etagsInFlight: [String: String] = [:]
     private var serverErrors: [String: Int] = [:]
     private var explicitlyCancelled: Set<String> = []
     private var usedResume: Set<String> = []
@@ -131,7 +130,7 @@ final class DownloadsManager: NSObject, ObservableObject {
         var target = url
         var values = URLResourceValues()
         values.isExcludedFromBackup = true
-        try? target.setResourceValues(&values)
+        try? target.setResourceValues(values)
     }
 
     private func loadMetadata() {
@@ -288,7 +287,6 @@ final class DownloadsManager: NSObject, ObservableObject {
         desiredManual[trackID] = manual
         explicitlyCancelled.remove(trackID)
         serverErrors.removeValue(forKey: trackID)
-        etagsInFlight.removeValue(forKey: trackID)
 
         let task: URLSessionDownloadTask
         if let data = try? Data(contentsOf: resumeURL(for: trackID)), !data.isEmpty {
@@ -339,7 +337,6 @@ final class DownloadsManager: NSObject, ObservableObject {
         desiredManual.removeValue(forKey: trackID)
         attempts.removeValue(forKey: trackID)
         serverErrors.removeValue(forKey: trackID)
-        etagsInFlight.removeValue(forKey: trackID)
         deleteFilesAndRecord(trackID)
         states[trackID] = .notDownloaded
         saveMetadata()
@@ -362,7 +359,6 @@ final class DownloadsManager: NSObject, ObservableObject {
         pending.removeAll()
         desiredManual.removeAll()
         attempts.removeAll()
-        etagsInFlight.removeAll()
         serverErrors.removeAll()
         usedResume.removeAll()
         retriedFresh.removeAll()
@@ -668,9 +664,6 @@ extension DownloadsManager: URLSessionDownloadDelegate {
         }
         if let http = response as? HTTPURLResponse {
             if (200...299).contains(http.statusCode) {
-                if let etag = http.value(forHTTPHeaderField: "ETag") {
-                    etagsInFlight[id] = etag
-                }
                 serverErrors.removeValue(forKey: id)
                 completionHandler(.allow)
             } else {
@@ -699,8 +692,7 @@ extension DownloadsManager: URLSessionDownloadDelegate {
             }
             try FileManager.default.moveItem(at: location, to: destination)
 
-            let etag = etagsInFlight[id]
-                ?? (downloadTask.response as? HTTPURLResponse)?.value(forHTTPHeaderField: "ETag")
+            let etag = (downloadTask.response as? HTTPURLResponse)?.value(forHTTPHeaderField: "ETag")
             let record = DownloadRecord(
                 fileName: fileName,
                 etag: etag,
@@ -714,7 +706,6 @@ extension DownloadsManager: URLSessionDownloadDelegate {
             states[id] = .downloaded
             tasks.removeValue(forKey: id)
             pending.removeValue(forKey: id)
-            etagsInFlight.removeValue(forKey: id)
             attempts.removeValue(forKey: id)
             usedResume.remove(id)
             retriedFresh.remove(id)
@@ -747,7 +738,6 @@ extension DownloadsManager: URLSessionDownloadDelegate {
         guard let error = error else {
             tasks.removeValue(forKey: id)
             attempts.removeValue(forKey: id)
-            etagsInFlight.removeValue(forKey: id)
             usedResume.remove(id)
             retriedFresh.remove(id)
             return
