@@ -49,7 +49,9 @@ struct ListDetailView: View {
         ZStack {
             AppBackground()
             VStack(spacing: 0) {
-                listActions
+                if !tracks.isEmpty {
+                    downloadSummary
+                }
                 if !network.isConnected {
                     offlineNotice
                 }
@@ -90,6 +92,24 @@ struct ListDetailView: View {
                             Label("Renombrar", systemImage: "pencil")
                         }
                         .disabled(!network.isConnected || isWorking)
+
+                        Divider()
+
+                        Button {
+                            showDownloadAllConfirmation = true
+                        } label: {
+                            Label("Descargar todo", systemImage: "arrow.down.circle")
+                        }
+                        .disabled(tracks.isEmpty)
+
+                        Button(role: .destructive) {
+                            showRemoveDownloadsConfirmation = true
+                        } label: {
+                            Label("Quitar descargas de esta playlist", systemImage: "trash")
+                        }
+                        .disabled(downloadedCount == 0)
+
+                        Divider()
 
                         Button(role: .destructive) {
                             showDeleteConfirmation = true
@@ -148,37 +168,14 @@ struct ListDetailView: View {
         }
     }
 
-    private var listActions: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("\(downloadedCount) de \(tracks.count) descargados")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-
-            HStack(spacing: 10) {
-                Button {
-                    showDownloadAllConfirmation = true
-                } label: {
-                    Label("Descargar todo", systemImage: "arrow.down.circle")
-                        .font(.subheadline.weight(.semibold))
-                }
-                .buttonStyle(CompactButtonStyle())
-                .disabled(tracks.isEmpty)
-
-                Button {
-                    showRemoveDownloadsConfirmation = true
-                } label: {
-                    Text("Quitar descargas")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(downloadedCount > 0 ? Color.appError : .secondary)
-                }
-                .buttonStyle(.plain)
-                .disabled(downloadedCount == 0)
-            }
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.white.opacity(0.05))
+    private var downloadSummary: some View {
+        Text("\(downloadedCount) de \(tracks.count) descargados")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.white.opacity(0.05))
     }
 
     private var offlineNotice: some View {
