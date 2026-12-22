@@ -205,6 +205,8 @@ struct ListenNowRow: View {
                         Label("Quitar de Escuchar ahora", systemImage: "minus.circle")
                     }
                 }
+                Divider()
+                TrackDownloadMenuItems(track: track)
             } label: {
                 Image(systemName: "ellipsis")
                     .font(.body.weight(.semibold))

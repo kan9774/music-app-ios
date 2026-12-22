@@ -253,9 +253,13 @@ final class APIClient {
     }
 
     static func coverRequest(for track: Track, size: Int, configuration: ServerConfiguration) -> URLRequest? {
+        coverRequest(trackID: track.id, size: size, configuration: configuration)
+    }
+
+    static func coverRequest(trackID: String, size: Int, configuration: ServerConfiguration) -> URLRequest? {
         guard let url = makeURL(
             configuration: configuration,
-            path: "/api/v1/tracks/\(track.id)/cover",
+            path: "/api/v1/tracks/\(trackID)/cover",
             queryItems: [URLQueryItem(name: "size", value: String(size))]
         ) else {
             return nil

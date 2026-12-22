@@ -64,6 +64,7 @@ struct MainView: View {
             SettingsView(session: session)
         }
         .task {
+            DownloadsManager.shared.configure(configuration)
             await sync.sync()
         }
         .onChange(of: scenePhase) { newPhase in

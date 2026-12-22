@@ -46,16 +46,21 @@ struct PlayerView: View {
                             .shadow(color: .black.opacity(0.45), radius: 18, y: 10)
                             .padding(.top, 4)
 
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(track.title)
-                                    .font(.title2.bold())
-                                    .foregroundStyle(.white)
-                                    .lineLimit(2)
-                                    .multilineTextAlignment(.leading)
-                                Text(track.displayArtist)
-                                    .font(.subheadline)
-                                    .foregroundStyle(.white.opacity(0.65))
-                                    .lineLimit(1)
+                            HStack(alignment: .top, spacing: 10) {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(track.title)
+                                        .font(.title2.bold())
+                                        .foregroundStyle(.white)
+                                        .lineLimit(2)
+                                        .multilineTextAlignment(.leading)
+                                    Text(track.displayArtist)
+                                        .font(.subheadline)
+                                        .foregroundStyle(.white.opacity(0.65))
+                                        .lineLimit(1)
+                                }
+                                Spacer(minLength: 8)
+                                TrackDownloadButton(track: track)
+                                    .padding(.top, 4)
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -203,6 +208,11 @@ struct PlayerView: View {
                 } label: {
                     Label("Ver cola", systemImage: "list.bullet")
                 }
+                if let track = player.currentTrack {
+                    Divider()
+                    TrackDownloadMenuItems(track: track)
+                }
+                Divider()
                 Button(role: .cancel) {
                     dismiss()
                 } label: {
