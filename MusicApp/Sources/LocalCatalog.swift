@@ -136,9 +136,21 @@ final class LocalCatalog: ObservableObject {
         persist(snapshot())
     }
 
-    func applyListMetadata(_ list: UserList) {
-        upsertList(list)
-        persist(snapshot())
+    func upsertList(_ list: UserList) {
+        if let index = lists.firstIndex(where: { $0.id == list.id }) {
+            lists[index] = list
+        } else {
+            lists.append(list)
+        }
+    }
+
+    func removeList(id: Int) {
+        lists.removeAll { $0.id == id }
+        listOrders.removeValue(forKey: String(id))
+    }
+
+    func setListOrder(listID: Int, trackIDs: [String]) {
+        listOrders[String(listID)] = trackIDs
     }
 
     func persistCurrent() {

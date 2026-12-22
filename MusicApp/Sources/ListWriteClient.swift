@@ -335,7 +335,7 @@ final class ListWriteClient {
 
         if http.statusCode == 412 {
             if let listID = listIDForRefresh {
-                try? await refreshList(listID: listID)
+                _ = try? await refreshList(listID: listID)
             }
             let friendly = message.isEmpty ? "La lista cambi? en la PC. Se recarg? el estado actual." : "La lista cambi? en la PC. Se recarg? el estado actual."
             throw ListWriteError.preconditionFailed(friendly)

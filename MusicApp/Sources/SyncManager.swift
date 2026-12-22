@@ -49,7 +49,6 @@ final class SyncManager: ObservableObject {
     @MainActor
     private func fullSync(client: APIClient) async throws {
         let oldTrackIDs = Set(catalog.tracks.map { $0.id })
-        let oldListIDs = Set(catalog.lists.map { $0.id })
         var allTracks: [Track] = []
         var seenTracks = Set<String>()
         var offset = 0
