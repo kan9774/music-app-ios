@@ -79,7 +79,12 @@ struct PlayerView: View {
                             }
 
                             if !lyrics.lines.isEmpty {
-                                lyricsCard
+                                LyricsCardView(
+                                    lines: lyrics.lines,
+                                    playback: player.playback,
+                                    onSeek: { seconds in player.seek(to: seconds) },
+                                    onOpenFullScreen: { showLyrics = true }
+                                )
                             }
 
                             Button {
@@ -133,34 +138,11 @@ struct PlayerView: View {
                 lines: lyrics.lines,
                 title: player.currentTrack?.title ?? "",
                 artist: player.currentTrack?.displayArtist ?? "",
-                artworkColor: artworkColor
+                artworkColor: artworkColor,
+                playback: player.playback,
+                onSeek: { seconds in player.seek(to: seconds) }
             )
         }
-    }
-
-    private var lyricsCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Vista previa de la letra")
-                .font(.headline)
-                .foregroundStyle(.white)
-            Text(lyrics.lines.prefix(4).joined(separator: "\n"))
-                .font(.subheadline)
-                .foregroundStyle(.white.opacity(0.8))
-                .multilineTextAlignment(.leading)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Button("Mostrar letra") {
-                showLyrics = true
-            }
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(Color.appAccent)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(16)
-        .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(Color.white.opacity(0.10))
-        )
     }
 
     private var topBar: some View {
