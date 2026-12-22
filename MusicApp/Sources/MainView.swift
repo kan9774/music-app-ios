@@ -11,6 +11,9 @@ struct MainView: View {
     @State private var selectedTab = 0
     @State private var showPlayer = false
     @State private var showSettings = false
+    @State private var showCreateFlow = false
+    @State private var pendingCreatedList: UserList?
+    @State private var createdList: UserList?
 
     init(configuration: ServerConfiguration, session: AppSession) {
         self.configuration = configuration
@@ -25,8 +28,21 @@ struct MainView: View {
         UITabBar.appearance().isTranslucent = false
     }
 
+    private var tabSelection: Binding<Int> {
+        Binding(
+            get: { selectedTab },
+            set: { newValue in
+                if newValue == 3 {
+                    showCreateFlow = true
+                } else {
+                    selectedTab = newValue
+                }
+            }
+        )
+    }
+
     var body: some View {
-        TabView(selection: $selectedTab) {
+        TabView(selection: tabSelection) {
             HomeTabView(
                 configuration: configuration,
                 player: player,
@@ -62,16 +78,12 @@ struct MainView: View {
             }
             .tag(2)
 
-            CreateTabView(
-                configuration: configuration,
-                player: player,
-                onOpenPlayer: { showPlayer = true },
-                onOpenSettings: { showSettings = true }
-            )
-            .tabItem {
-                Label("Crear", systemImage: "plus.circle")
-            }
-            .tag(3)
+            Color.appBackground
+                .ignoresSafeArea()
+                .tabItem {
+                    Label("Crear", systemImage: "plus.circle")
+                }
+                .tag(3)
         }
         .tint(Color.appAccent)
         .toolbarBackground(Color.appBackground, for: .tabBar)
@@ -81,6 +93,25 @@ struct MainView: View {
         }
         .sheet(isPresented: $showSettings) {
             SettingsView(session: session)
+        }
+        .sheet(isPresented: $showCreateFlow, onDismiss: {
+            guard let created = pendingCreatedList else { return }
+            pendingCreatedList = nil
+            DispatchQueue.main.async {
+                createdList = created
+            }
+        }) {
+            CreatePlaylistFlow(configuration: configuration) { list in
+                pendingCreatedList = list
+                showCreateFlow = false
+            }
+        }
+        .sheet(item: $createdList) { list in
+            CreatedPlaylistView(
+                initialList: list,
+                configuration: configuration,
+                player: player
+            )
         }
         .task {
             DownloadsManager.shared.configure(configuration)
