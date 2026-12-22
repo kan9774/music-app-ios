@@ -170,13 +170,13 @@ struct SearchTabView: View {
                 .listRowBackground(Color.clear)
         } else {
             ForEach(youTubeResults) { item in
-                let libraryTrack = libraryTrack(for: item)
+                let matchedTrack = libraryTrack(for: item)
                 YouTubeSearchRow(
                     item: item,
                     configuration: configuration,
-                    libraryTrack: libraryTrack
+                    libraryTrack: matchedTrack
                 ) {
-                    guard let track = libraryTrack else { return }
+                    guard let track = matchedTrack else { return }
                     player.play(
                         tracks: [track],
                         startAt: 0,
