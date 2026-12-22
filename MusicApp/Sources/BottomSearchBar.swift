@@ -12,6 +12,28 @@ struct BottomSearchBar: View {
 
     var body: some View {
         HStack(spacing: 8) {
+            searchField
+
+            if focused {
+                Button("Cancelar") {
+                    cancelSearch()
+                }
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(Color.appAccent)
+                .buttonStyle(.plain)
+                .accessibilityLabel("Cancelar búsqueda")
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .background(Color.appBackground)
+        .onChange(of: focused) { value in
+            onFocusChange(value)
+        }
+    }
+
+    private var searchField: some View {
+        HStack(spacing: 8) {
             Image(systemName: "magnifyingglass")
                 .foregroundStyle(.secondary)
             TextField(placeholder, text: $text)
@@ -45,11 +67,12 @@ struct BottomSearchBar: View {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .stroke(Color.appLine, lineWidth: 1)
         )
-        .padding(.horizontal, 16)
-        .padding(.vertical, 8)
-        .background(Color.appBackground)
-        .onChange(of: focused) { value in
-            onFocusChange(value)
-        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func cancelSearch() {
+        text = ""
+        focused = false
+        onFocusChange(false)
     }
 }

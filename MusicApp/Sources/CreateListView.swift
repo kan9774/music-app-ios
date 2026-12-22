@@ -518,6 +518,7 @@ struct AddTracksToPlaylistSheet: View {
                 }
                 .listStyle(.plain)
                 .scrollContentBackground(.hidden)
+                .scrollDismissesKeyboard(.immediately)
 
                 BottomSearchBar(text: $query)
             }

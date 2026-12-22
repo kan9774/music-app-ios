@@ -95,6 +95,7 @@ struct TrackPickerView: View {
                     }
                     .listStyle(.plain)
                     .scrollContentBackground(.hidden)
+                    .scrollDismissesKeyboard(.immediately)
 
                     BottomSearchBar(text: $query, placeholder: "Buscar en la biblioteca")
                 }
