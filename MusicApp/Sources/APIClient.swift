@@ -32,7 +32,7 @@ struct ServerInfo: Decodable {
     let limits: Limits?
 }
 
-struct Track: Decodable, Identifiable, Equatable {
+struct Track: Codable, Identifiable, Equatable {
     let id: String
     let title: String
     let artist: String?
@@ -75,7 +75,7 @@ struct TracksPage: Decodable {
     let etag: String?
 }
 
-struct UserList: Decodable, Identifiable, Equatable {
+struct UserList: Codable, Identifiable, Equatable {
     let id: Int
     let name: String
     let track_count: Int
@@ -112,6 +112,24 @@ struct ListItemsPage: Decodable {
     let etag: String?
     let items: [ListItem]
     let page: Page
+}
+
+struct ListChange: Decodable, Equatable {
+    let id: Int
+    let etag: String?
+    let revision: Int?
+}
+
+struct ChangesPage: Decodable {
+    let library_revision: Int?
+    let since: Int?
+    let next_since: Int?
+    let has_more: Bool?
+    let full_resync: Bool?
+    let tracks: [Track]?
+    let deleted_track_ids: [String]?
+    let lists: [ListChange]?
+    let deleted_list_ids: [Int]?
 }
 
 struct APIErrorEnvelope: Decodable {
@@ -235,9 +253,13 @@ final class APIClient {
     }
 
     static func coverRequest(for track: Track, size: Int, configuration: ServerConfiguration) -> URLRequest? {
+        coverRequest(trackID: track.id, size: size, configuration: configuration)
+    }
+
+    static func coverRequest(trackID: String, size: Int, configuration: ServerConfiguration) -> URLRequest? {
         guard let url = makeURL(
             configuration: configuration,
-            path: "/api/v1/tracks/\(track.id)/cover",
+            path: "/api/v1/tracks/\(trackID)/cover",
             queryItems: [URLQueryItem(name: "size", value: String(size))]
         ) else {
             return nil
@@ -308,6 +330,78 @@ final class APIClient {
         return try await send(request)
     }
 
+    func fetchList(id: Int) async throws -> UserList? {
+        guard let url = APIClient.makeURL(configuration: configuration, path: "/api/v1/lists/\(id)") else {
+            throw APIClientError.invalidAddress
+        }
+        var request = authorizedRequest(url: url)
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        return try await sendOptional(request)
+    }
+
+    func fetchChanges(since: Int, limit: Int = 200) async throws -> ChangesPage {
+        let items = [
+            URLQueryItem(name: "since", value: String(since)),
+            URLQueryItem(name: "limit", value: String(limit))
+        ]
+        guard let url = APIClient.makeURL(configuration: configuration, path: "/api/v1/changes", queryItems: items) else {
+            throw APIClientError.invalidAddress
+        }
+        var request = authorizedRequest(url: url)
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        return try await send(request)
+    }
+
+    func fetchLyrics(trackID: String) async throws -> String? {
+        guard let url = APIClient.makeURL(
+            configuration: configuration,
+            path: "/api/v1/tracks/\(trackID)/lyrics"
+        ) else {
+            throw APIClientError.invalidAddress
+        }
+        var request = authorizedRequest(url: url)
+        request.setValue("text/plain", forHTTPHeaderField: "Accept")
+
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await session.data(for: request)
+        } catch let urlError as URLError {
+            switch urlError.code {
+            case .timedOut:
+                throw APIClientError.timeout
+            case .cannotConnectToHost, .cannotFindHost, .networkConnectionLost, .notConnectedToInternet, .dnsLookupFailed, .secureConnectionFailed, .cannotLoadFromNetwork:
+                throw APIClientError.cannotConnect
+            case .cancelled:
+                throw CancellationError()
+            default:
+                throw APIClientError.network
+            }
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            throw APIClientError.network
+        }
+
+        guard let http = response as? HTTPURLResponse else {
+            throw APIClientError.invalidResponse
+        }
+        if http.statusCode == 404 {
+            return nil
+        }
+        if (200...299).contains(http.statusCode) {
+            let text = String(data: data, encoding: .utf8) ?? String(decoding: data, as: UTF8.self)
+            return text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : text
+        }
+
+        let envelope = try? JSONDecoder().decode(APIErrorEnvelope.self, from: data)
+        throw APIClient.mapHTTPError(
+            status: http.statusCode,
+            code: envelope?.error.code,
+            message: envelope?.error.message
+        )
+    }
+
     private func authorizedRequest(url: URL) -> URLRequest {
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
@@ -349,6 +443,49 @@ final class APIClient {
             }
         }
 
+        let envelope = try? JSONDecoder().decode(APIErrorEnvelope.self, from: data)
+        throw APIClient.mapHTTPError(
+            status: http.statusCode,
+            code: envelope?.error.code,
+            message: envelope?.error.message
+        )
+    }
+
+    private func sendOptional<T: Decodable>(_ request: URLRequest) async throws -> T? {
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await session.data(for: request)
+        } catch let urlError as URLError {
+            switch urlError.code {
+            case .timedOut:
+                throw APIClientError.timeout
+            case .cannotConnectToHost, .cannotFindHost, .networkConnectionLost, .notConnectedToInternet, .dnsLookupFailed, .secureConnectionFailed, .cannotLoadFromNetwork:
+                throw APIClientError.cannotConnect
+            case .cancelled:
+                throw CancellationError()
+            default:
+                throw APIClientError.network
+            }
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            throw APIClientError.network
+        }
+
+        guard let http = response as? HTTPURLResponse else {
+            throw APIClientError.invalidResponse
+        }
+        if http.statusCode == 404 {
+            return nil
+        }
+        if (200...299).contains(http.statusCode) {
+            do {
+                return try JSONDecoder().decode(T.self, from: data)
+            } catch {
+                throw APIClientError.decoding
+            }
+        }
         let envelope = try? JSONDecoder().decode(APIErrorEnvelope.self, from: data)
         throw APIClient.mapHTTPError(
             status: http.statusCode,

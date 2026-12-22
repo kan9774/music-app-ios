@@ -1,0 +1,401 @@
+import SwiftUI
+
+struct HomeTabView: View {
+    let configuration: ServerConfiguration
+    @ObservedObject var player: AudioPlayerModel
+    @ObservedObject var sync: SyncManager
+    let onOpenPlayer: () -> Void
+    let onOpenSettings: () -> Void
+    @ObservedObject private var catalog = LocalCatalog.shared
+    @ObservedObject private var history = PlayHistory.shared
+
+    init(
+        configuration: ServerConfiguration,
+        player: AudioPlayerModel,
+        sync: SyncManager,
+        onOpenPlayer: @escaping () -> Void,
+        onOpenSettings: @escaping () -> Void
+    ) {
+        self.configuration = configuration
+        self.player = player
+        self.sync = sync
+        self.onOpenPlayer = onOpenPlayer
+        self.onOpenSettings = onOpenSettings
+    }
+
+    private var listenNowTracks: [Track] {
+        history.tracks.isEmpty ? Array(catalog.tracks.prefix(10)) : history.tracks
+    }
+
+    private var isUsingHistory: Bool {
+        !history.tracks.isEmpty
+    }
+
+    var body: some View {
+        NavigationView {
+            ZStack {
+                AppBackground()
+
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 24) {
+                        listenNowSection
+                        listsSection
+                        albumsSection
+                        genresSection
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
+                    .padding(.bottom, 24)
+                }
+                .refreshable {
+                    await sync.sync(force: true)
+                }
+            }
+            .navigationTitle("Inicio")
+            .toolbarBackground(Color.appBackground, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
+            .toolbarColorScheme(.dark, for: .navigationBar)
+            .toolbar {
+                TabSettingsButton(action: onOpenSettings)
+            }
+        }
+        .navigationViewStyle(.stack)
+        .tabPlayerInset(player: player, configuration: configuration, onOpenPlayer: onOpenPlayer)
+    }
+
+    @ViewBuilder
+    private var listenNowSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Escuchar ahora")
+                .font(.title2.bold())
+                .foregroundStyle(.white)
+
+            if listenNowTracks.isEmpty && sync.isSyncing {
+                ProgressView()
+                    .tint(Color.appAccent)
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .padding(.vertical, 12)
+            } else if let error = sync.lastError, listenNowTracks.isEmpty {
+                VStack(spacing: 10) {
+                    Text(error)
+                        .font(.footnote)
+                        .foregroundStyle(Color.appError)
+                        .multilineTextAlignment(.center)
+                    Button("Reintentar") {
+                        Task { await sync.sync(force: true) }
+                    }
+                    .buttonStyle(CompactButtonStyle())
+                }
+                .frame(maxWidth: .infinity)
+            } else if listenNowTracks.isEmpty {
+                Text("Todavía no agregaste temas a tu biblioteca.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            } else {
+                VStack(spacing: 0) {
+                    ForEach(Array(listenNowTracks.enumerated()), id: \.element.id) { index, track in
+                        let removeAction: (() -> Void)? = isUsingHistory
+                            ? { PlayHistory.shared.remove(track) }
+                            : nil
+                        ListenNowRow(
+                            track: track,
+                            configuration: configuration,
+                            onTap: {
+                                player.play(
+                                    tracks: listenNowTracks,
+                                    startAt: index,
+                                    configuration: configuration,
+                                    title: "Escuchar ahora"
+                                )
+                            },
+                            onRemove: removeAction
+                        )
+                        if index < listenNowTracks.count - 1 {
+                            Divider()
+                                .overlay(Color.appLine)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var listsSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Tus playlists")
+                .font(.title2.bold())
+                .foregroundStyle(.white)
+
+            if catalog.lists.isEmpty && sync.isSyncing {
+                ProgressView()
+                    .tint(Color.appAccent)
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .padding(.vertical, 12)
+            } else if let error = sync.lastError, catalog.lists.isEmpty {
+                VStack(spacing: 10) {
+                    Text(error)
+                        .font(.footnote)
+                        .foregroundStyle(Color.appError)
+                        .multilineTextAlignment(.center)
+                    Button("Reintentar") {
+                        Task { await sync.sync(force: true) }
+                    }
+                    .buttonStyle(CompactButtonStyle())
+                }
+                .frame(maxWidth: .infinity)
+            } else if catalog.lists.isEmpty {
+                Text("Todavía no hay playlists propias.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(alignment: .top, spacing: 14) {
+                        ForEach(catalog.lists) { userList in
+                            HomeListCard(
+                                userList: userList,
+                                configuration: configuration,
+                                player: player
+                            )
+                        }
+                    }
+                    .padding(.vertical, 2)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var albumsSection: some View {
+        collectionSection(
+            title: "Álbumes",
+            collections: CatalogGrouping.albums(from: catalog.tracks),
+            emptyMessage: "Todavía no hay álbumes en tu biblioteca."
+        )
+    }
+
+    @ViewBuilder
+    private var genresSection: some View {
+        collectionSection(
+            title: "Géneros",
+            collections: CatalogGrouping.genres(from: catalog.tracks),
+            emptyMessage: "Todavía no hay géneros en tu biblioteca."
+        )
+    }
+
+    private func collectionSection(
+        title: String,
+        collections: [CatalogCollection],
+        emptyMessage: String
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(title)
+                .font(.title2.bold())
+                .foregroundStyle(.white)
+
+            if collections.isEmpty {
+                Text(emptyMessage)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(alignment: .top, spacing: 14) {
+                        ForEach(collections) { collection in
+                            HomeCollectionCard(
+                                collection: collection,
+                                configuration: configuration,
+                                player: player
+                            )
+                        }
+                    }
+                    .padding(.vertical, 2)
+                }
+            }
+        }
+    }
+}
+
+struct ListenNowRow: View {
+    let track: Track
+    let configuration: ServerConfiguration
+    let onTap: () -> Void
+    let onRemove: (() -> Void)?
+    @ObservedObject private var downloads = DownloadsManager.shared
+    @ObservedObject private var network = NetworkMonitor.shared
+    @State private var showAddToList = false
+
+    private var canPlay: Bool {
+        downloads.isDownloaded(track.id) || network.isConnected
+    }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Button(action: onTap) {
+                HStack(spacing: 12) {
+                    CoverImage(track: track, pixelSize: 96, displaySize: 48, configuration: configuration)
+                        .cornerRadius(6)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(track.title)
+                            .font(.body)
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+                        Text(track.displayArtist)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 8)
+                    if downloads.isDownloaded(track.id) {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.subheadline)
+                            .foregroundStyle(Color.appAccent)
+                            .accessibilityLabel("Descargado")
+                    }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(!canPlay)
+            .opacity(canPlay ? 1 : 0.45)
+
+            Menu {
+                Button {
+                    onTap()
+                } label: {
+                    Label("Reproducir", systemImage: "play.fill")
+                }
+                Button {
+                    showAddToList = true
+                } label: {
+                    Label("Agregar a playlist", systemImage: "text.badge.plus")
+                }
+                if let onRemove = onRemove {
+                    Button(role: .destructive) {
+                        onRemove()
+                    } label: {
+                        Label("Quitar de Escuchar ahora", systemImage: "minus.circle")
+                    }
+                }
+                Divider()
+                TrackDownloadMenuItems(track: track)
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(.white.opacity(0.8))
+                    .frame(width: 36, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Opciones de \(track.title)")
+        }
+        .padding(.vertical, 4)
+        .sheet(isPresented: $showAddToList) {
+            AddToListSheet(track: track, configuration: configuration)
+        }
+    }
+}
+
+struct HomeCollectionCard: View {
+    let collection: CatalogCollection
+    let configuration: ServerConfiguration
+    @ObservedObject var player: AudioPlayerModel
+
+    private let cardSize: CGFloat = 150
+
+    var body: some View {
+        NavigationLink {
+            CatalogCollectionView(
+                collection: collection,
+                configuration: configuration,
+                player: player
+            )
+        } label: {
+            VStack(alignment: .leading, spacing: 8) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 8)
+                        .fill(Color.white.opacity(0.08))
+                    if let coverTrack = collection.coverTrack {
+                        CoverImage(
+                            track: coverTrack,
+                            pixelSize: 300,
+                            displaySize: cardSize,
+                            configuration: configuration
+                        )
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                    } else {
+                        Image(systemName: "music.note")
+                            .font(.system(size: 40, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .frame(width: cardSize, height: cardSize)
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+
+                Text(collection.title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+                    .frame(width: cardSize, alignment: .leading)
+            }
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+struct HomeListCard: View {
+    let userList: UserList
+    let configuration: ServerConfiguration
+    @ObservedObject var player: AudioPlayerModel
+    @ObservedObject private var catalog = LocalCatalog.shared
+
+    private let cardSize: CGFloat = 150
+
+    private var coverTrack: Track? {
+        catalog.tracks(inList: userList.id).first
+    }
+
+    var body: some View {
+        NavigationLink {
+            ListDetailView(
+                userList: userList,
+                configuration: configuration,
+                player: player
+            )
+        } label: {
+            VStack(alignment: .leading, spacing: 8) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 8)
+                        .fill(Color.white.opacity(0.08))
+                    if let coverTrack = coverTrack {
+                        CoverImage(
+                            track: coverTrack,
+                            pixelSize: 300,
+                            displaySize: cardSize,
+                            configuration: configuration
+                        )
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                    } else {
+                        Image(systemName: "music.note")
+                            .font(.system(size: 40, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .frame(width: cardSize, height: cardSize)
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+
+                Text(userList.name)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+                    .frame(width: cardSize, alignment: .leading)
+
+                Text("\(userList.track_count) \(userList.track_count == 1 ? "tema" : "temas")")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+        }
+        .buttonStyle(.plain)
+    }
+}

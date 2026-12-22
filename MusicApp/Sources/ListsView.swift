@@ -1,110 +1,23 @@
 import SwiftUI
 
-struct ListsTabView: View {
-    let configuration: ServerConfiguration
-    @ObservedObject var player: AudioPlayerModel
-    let onOpenPlayer: () -> Void
-    let onOpenSettings: () -> Void
-    @StateObject private var model: ListsModel
-
-    init(
-        configuration: ServerConfiguration,
-        player: AudioPlayerModel,
-        onOpenPlayer: @escaping () -> Void,
-        onOpenSettings: @escaping () -> Void
-    ) {
-        self.configuration = configuration
-        self.player = player
-        self.onOpenPlayer = onOpenPlayer
-        self.onOpenSettings = onOpenSettings
-        _model = StateObject(wrappedValue: ListsModel(configuration: configuration))
-    }
-
-    var body: some View {
-        NavigationView {
-            ZStack {
-                AppBackground()
-                content
-            }
-            .navigationTitle("Listas")
-            .toolbarBackground(Color.appBackground, for: .navigationBar)
-            .toolbarBackground(.visible, for: .navigationBar)
-            .toolbarColorScheme(.dark, for: .navigationBar)
-            .toolbar {
-                TabSettingsButton(action: onOpenSettings)
-            }
-        }
-        .navigationViewStyle(.stack)
-        .tabPlayerInset(player: player, configuration: configuration, onOpenPlayer: onOpenPlayer)
-        .task {
-            await model.loadInitialIfNeeded()
-        }
-    }
-
-    @ViewBuilder
-    private var content: some View {
-        if model.isLoading && model.lists.isEmpty {
-            ProgressView("Cargando listas…")
-                .tint(Color.appAccent)
-                .foregroundStyle(.white)
-        } else if let error = model.errorMessage, model.lists.isEmpty {
-            VStack(spacing: 12) {
-                Text(error)
-                    .multilineTextAlignment(.center)
-                    .foregroundStyle(Color.appError)
-                    .fixedSize(horizontal: false, vertical: true)
-                Button("Reintentar") {
-                    Task { await model.reload() }
-                }
-                .buttonStyle(CompactButtonStyle())
-            }
-            .padding()
-        } else if model.lists.isEmpty {
-            Text("Todavía no hay listas propias.")
-                .foregroundStyle(.secondary)
-        } else {
-            List {
-                if let error = model.errorMessage {
-                    Text(error)
-                        .font(.footnote)
-                        .foregroundStyle(Color.appError)
-                }
-                ForEach(model.lists) { userList in
-                    NavigationLink {
-                        ListDetailView(
-                            userList: userList,
-                            configuration: configuration,
-                            player: player
-                        )
-                    } label: {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(userList.name)
-                                .font(.body)
-                                .foregroundStyle(.white)
-                                .lineLimit(1)
-                            Text("\(userList.track_count) \(userList.track_count == 1 ? "tema" : "temas")")
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                        }
-                        .padding(.vertical, 4)
-                    }
-                    .listRowBackground(Color.clear)
-                }
-            }
-            .listStyle(.plain)
-            .scrollContentBackground(.hidden)
-            .refreshable {
-                await model.reload()
-            }
-        }
-    }
-}
-
 struct ListDetailView: View {
     let userList: UserList
     let configuration: ServerConfiguration
     @ObservedObject var player: AudioPlayerModel
-    @StateObject private var model: ListDetailModel
+    @ObservedObject private var catalog = LocalCatalog.shared
+    @ObservedObject private var downloads = DownloadsManager.shared
+    @ObservedObject private var network = NetworkMonitor.shared
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var showTrackPicker = false
+    @State private var showRenamePrompt = false
+    @State private var renameText = ""
+    @State private var showDeleteConfirmation = false
+    @State private var showDownloadAllConfirmation = false
+    @State private var showRemoveDownloadsConfirmation = false
+    @State private var isWorking = false
+    @State private var errorMessage: String?
+    @State private var isEditingOrder = false
 
     init(
         userList: UserList,
@@ -114,62 +27,218 @@ struct ListDetailView: View {
         self.userList = userList
         self.configuration = configuration
         self.player = player
-        _model = StateObject(
-            wrappedValue: ListDetailModel(configuration: configuration, listID: userList.id)
-        )
+    }
+
+    private var currentList: UserList {
+        catalog.list(id: userList.id) ?? userList
+    }
+
+    private var tracks: [Track] {
+        catalog.tracks(inList: userList.id)
+    }
+
+    private var downloadedCount: Int {
+        tracks.filter { downloads.isDownloaded($0.id) }.count
+    }
+
+    private var canEdit: Bool {
+        network.isConnected && !isWorking
     }
 
     var body: some View {
         ZStack {
             AppBackground()
-            content
+            VStack(spacing: 0) {
+                if !tracks.isEmpty {
+                    downloadSummary
+                }
+                if !network.isConnected {
+                    offlineNotice
+                }
+                if let errorMessage = errorMessage {
+                    Text(errorMessage)
+                        .font(.footnote)
+                        .foregroundStyle(Color.appError)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                content
+            }
         }
-        .navigationTitle(userList.name)
+        .navigationTitle(currentList.name)
         .navigationBarTitleDisplayMode(.inline)
-        .task {
-            await model.loadInitialIfNeeded()
+        .toolbar {
+            ToolbarItem(placement: .navigationBarTrailing) {
+                HStack(spacing: 12) {
+                    if !tracks.isEmpty {
+                        Button(isEditingOrder ? "Listo" : "Ordenar") {
+                            isEditingOrder.toggle()
+                        }
+                        .disabled(!network.isConnected || isWorking)
+                    }
+                    Menu {
+                        Button {
+                            showTrackPicker = true
+                        } label: {
+                            Label("Agregar temas", systemImage: "plus")
+                        }
+                        .disabled(!network.isConnected || isWorking)
+
+                        Button {
+                            renameText = currentList.name
+                            showRenamePrompt = true
+                        } label: {
+                            Label("Renombrar", systemImage: "pencil")
+                        }
+                        .disabled(!network.isConnected || isWorking)
+
+                        Divider()
+
+                        Button {
+                            showDownloadAllConfirmation = true
+                        } label: {
+                            Label("Descargar todo", systemImage: "arrow.down.circle")
+                        }
+                        .disabled(tracks.isEmpty)
+
+                        Button(role: .destructive) {
+                            showRemoveDownloadsConfirmation = true
+                        } label: {
+                            Label("Quitar descargas de esta playlist", systemImage: "trash")
+                        }
+                        .disabled(downloadedCount == 0)
+
+                        Divider()
+
+                        Button(role: .destructive) {
+                            showDeleteConfirmation = true
+                        } label: {
+                            Label("Borrar playlist", systemImage: "trash")
+                        }
+                        .disabled(!network.isConnected || isWorking)
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                    }
+                    .accessibilityLabel("Opciones de la playlist")
+                }
+            }
         }
+        .environment(\.editMode, .constant(isEditingOrder ? .active : .inactive))
+        .sheet(isPresented: $showTrackPicker) {
+            TrackPickerView(
+                listID: userList.id,
+                listName: currentList.name,
+                configuration: configuration,
+                onDone: {}
+            )
+        }
+        .alert("Renombrar playlist", isPresented: $showRenamePrompt) {
+            TextField("Nombre de la playlist", text: $renameText)
+            Button("Cancelar", role: .cancel) {}
+            Button("Guardar") {
+                renameList()
+            }
+        } message: {
+            Text("Escribí el nuevo nombre para la playlist.")
+        }
+        .alert("Borrar playlist", isPresented: $showDeleteConfirmation) {
+            Button("Borrar playlist", role: .destructive) {
+                deleteList()
+            }
+            Button("Cancelar", role: .cancel) {}
+        } message: {
+            Text("Se va a borrar la playlist \"\(currentList.name)\". Los temas descargados y la biblioteca no se borran.")
+        }
+        .alert("Descargar playlist", isPresented: $showDownloadAllConfirmation) {
+            Button("Descargar") {
+                downloads.downloadAll(tracks: tracks)
+            }
+            Button("Cancelar", role: .cancel) {}
+        } message: {
+            Text("Se van a descargar \(tracks.count) \(tracks.count == 1 ? "tema" : "temas") de esta playlist.")
+        }
+        .alert("Quitar descargas", isPresented: $showRemoveDownloadsConfirmation) {
+            Button("Quitar descargas", role: .destructive) {
+                downloads.deleteDownloads(for: tracks.map { $0.id })
+            }
+            Button("Cancelar", role: .cancel) {}
+        } message: {
+            Text("Se van a quitar las descargas de los temas de esta playlist del dispositivo. La biblioteca del servidor no se modifica.")
+        }
+    }
+
+    private var downloadSummary: some View {
+        Text("\(downloadedCount) de \(tracks.count) descargados")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.white.opacity(0.05))
+    }
+
+    private var offlineNotice: some View {
+        Text("Sin conexión con la PC. No se pueden agregar, quitar, reordenar, renombrar ni borrar playlists.")
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.white.opacity(0.05))
     }
 
     @ViewBuilder
     private var content: some View {
-        if model.isLoading && model.tracks.isEmpty {
-            ProgressView("Cargando temas…")
-                .tint(Color.appAccent)
-                .foregroundStyle(.white)
-        } else if let error = model.errorMessage, model.tracks.isEmpty {
+        if tracks.isEmpty {
             VStack(spacing: 12) {
-                Text(error)
-                    .multilineTextAlignment(.center)
-                    .foregroundStyle(Color.appError)
-                    .fixedSize(horizontal: false, vertical: true)
-                Button("Reintentar") {
-                    Task { await model.reload() }
+                Spacer()
+                Text("Esta playlist está vacía.")
+                    .foregroundStyle(.secondary)
+                if network.isConnected {
+                    Button {
+                        showTrackPicker = true
+                    } label: {
+                        Label("Agregar temas", systemImage: "plus")
+                    }
+                    .buttonStyle(CompactButtonStyle())
+                    .disabled(isWorking)
+                } else {
+                    Text("Conectate a la PC para agregar temas.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
                 }
-                .buttonStyle(CompactButtonStyle())
+                Spacer()
             }
+            .frame(maxWidth: .infinity)
             .padding()
-        } else if model.tracks.isEmpty {
-            Text("Esta lista está vacía.")
-                .foregroundStyle(.secondary)
         } else {
             List {
-                if let error = model.errorMessage {
-                    Text(error)
-                        .font(.footnote)
-                        .foregroundStyle(Color.appError)
-                }
-                ForEach(Array(model.tracks.enumerated()), id: \.element.id) { index, track in
+                ForEach(Array(tracks.enumerated()), id: \.element.id) { index, track in
                     TrackRow(track: track, configuration: configuration) {
-                        player.play(tracks: model.tracks, startAt: index, configuration: configuration)
+                        player.play(
+                            tracks: tracks,
+                            startAt: index,
+                            configuration: configuration,
+                            title: currentList.name
+                        )
                     }
                     .listRowBackground(Color.clear)
-                    .onAppear {
-                        if index >= model.tracks.count - 3 {
-                            Task { await model.loadMore() }
+                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                        if network.isConnected && !isWorking {
+                            Button(role: .destructive) {
+                                removeTrack(track)
+                            } label: {
+                                Label("Quitar", systemImage: "trash")
+                            }
                         }
                     }
                 }
+                .onMove { source, destination in
+                    moveTracks(from: source, to: destination)
+                }
+                .moveDisabled(!network.isConnected || isWorking)
+
                 footer
                     .listRowBackground(Color.clear)
             }
@@ -180,33 +249,119 @@ struct ListDetailView: View {
 
     @ViewBuilder
     private var footer: some View {
-        if model.isLoadingMore {
-            ProgressView()
-                .tint(Color.appAccent)
-                .frame(maxWidth: .infinity)
-        } else if let loadMoreError = model.loadMoreErrorMessage {
-            VStack(spacing: 8) {
-                Text(loadMoreError)
-                    .font(.footnote)
-                    .foregroundStyle(Color.appError)
-                    .multilineTextAlignment(.center)
-                Button("Reintentar") {
-                    Task { await model.loadMore() }
-                }
-                .buttonStyle(CompactButtonStyle())
-            }
-            .frame(maxWidth: .infinity)
-        } else if model.hasMore {
-            Button("Cargar más") {
-                Task { await model.loadMore() }
-            }
-            .buttonStyle(CompactButtonStyle())
-            .frame(maxWidth: .infinity)
-        } else if model.total > 0 {
-            Text("\(model.total) temas")
+        if !tracks.isEmpty {
+            Text("\(tracks.count) temas")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity)
+        }
+    }
+
+    private func renameList() {
+        let name = renameText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else {
+            errorMessage = "El nombre de la playlist no puede estar vacío."
+            return
+        }
+        guard network.isConnected else {
+            errorMessage = "Sin conexión con la PC. No se puede renombrar la playlist."
+            return
+        }
+        isWorking = true
+        errorMessage = nil
+        Task {
+            do {
+                let client = ListWriteClient(configuration: configuration)
+                _ = try await client.renameList(id: userList.id, name: name)
+                await MainActor.run {
+                    isWorking = false
+                }
+            } catch {
+                let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+                await MainActor.run {
+                    isWorking = false
+                    errorMessage = message
+                }
+            }
+        }
+    }
+
+    private func deleteList() {
+        guard network.isConnected else {
+            errorMessage = "Sin conexión con la PC. No se puede borrar la playlist."
+            return
+        }
+        isWorking = true
+        errorMessage = nil
+        Task {
+            do {
+                let client = ListWriteClient(configuration: configuration)
+                try await client.deleteList(id: userList.id)
+                await MainActor.run {
+                    isWorking = false
+                    dismiss()
+                }
+            } catch {
+                let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+                await MainActor.run {
+                    isWorking = false
+                    errorMessage = message
+                }
+            }
+        }
+    }
+
+    private func removeTrack(_ track: Track) {
+        guard network.isConnected else {
+            errorMessage = "Sin conexión con la PC. No se puede quitar el tema."
+            return
+        }
+        isWorking = true
+        errorMessage = nil
+        Task {
+            do {
+                let client = ListWriteClient(configuration: configuration)
+                _ = try await client.removeTrackFromList(listID: userList.id, trackID: track.id)
+                await MainActor.run {
+                    isWorking = false
+                }
+            } catch {
+                let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+                await MainActor.run {
+                    isWorking = false
+                    errorMessage = message
+                }
+            }
+        }
+    }
+
+    private func moveTracks(from source: IndexSet, to destination: Int) {
+        guard network.isConnected else {
+            errorMessage = "Sin conexión con la PC. No se puede reordenar la playlist."
+            return
+        }
+        var ids = tracks.map { $0.id }
+        ids.move(fromOffsets: source, toOffset: destination)
+        // Actualizaci?n optimista local para que el gesto se sienta fluido.
+        catalog.setListOrderAndPersist(listID: userList.id, trackIDs: ids)
+        isWorking = true
+        errorMessage = nil
+        Task {
+            do {
+                let client = ListWriteClient(configuration: configuration)
+                _ = try await client.reorderTracks(listID: userList.id, trackIDs: ids)
+                await MainActor.run {
+                    isWorking = false
+                }
+            } catch {
+                let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+                await MainActor.run {
+                    isWorking = false
+                    errorMessage = message
+                }
+                // Recargar estado real (el cliente ya refresc? en 412; ante otros errores conviene resincronizar).
+                _ = try? await ListWriteClient(configuration: configuration).refreshList(listID: userList.id)
+            }
         }
     }
 }

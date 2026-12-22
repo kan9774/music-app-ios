@@ -1,11 +1,13 @@
 import CryptoKit
 import Foundation
+import SwiftUI
 import UIKit
 
 final class CoverCache {
     static let shared = CoverCache()
 
     private let memory = NSCache<NSString, UIImage>()
+    private let colorMemory = NSCache<NSString, UIColor>()
     private let directory: URL
     private let session: URLSession
     private let ioQueue = DispatchQueue(label: "com.kan9774.musicappios.cover-cache-io")
@@ -24,6 +26,7 @@ final class CoverCache {
 
         memory.countLimit = 200
         memory.totalCostLimit = 64 * 1024 * 1024
+        colorMemory.countLimit = 400
     }
 
     private func cacheKey(track: Track, size: Int) -> String {
@@ -46,12 +49,22 @@ final class CoverCache {
             return cached
         }
 
+        if let localURL = DownloadsManager.shared.localCoverURL(for: track.id),
+           let data = try? Data(contentsOf: localURL),
+           let image = UIImage(data: data) {
+            memory.setObject(image, forKey: key as NSString, cost: data.count)
+            return image
+        }
+
         let fileURL = diskURL(for: key)
         if let data = try? Data(contentsOf: fileURL), let image = UIImage(data: data) {
             memory.setObject(image, forKey: key as NSString, cost: data.count)
             return image
         }
 
+        guard NetworkMonitor.shared.isConnected else {
+            return nil
+        }
         guard let request = APIClient.coverRequest(for: track, size: size, configuration: configuration) else {
             return nil
         }
@@ -71,5 +84,21 @@ final class CoverCache {
         } catch {
             return nil
         }
+    }
+
+    func averageColor(for track: Track, size: Int = 300, configuration: ServerConfiguration) async -> Color? {
+        if track.has_cover == false {
+            return nil
+        }
+        let key = cacheKey(track: track, size: size)
+        if let cached = colorMemory.object(forKey: key as NSString) {
+            return Color(uiColor: cached)
+        }
+        guard let image = await image(for: track, size: size, configuration: configuration),
+              let color = ArtworkColor.averageColor(of: image) else {
+            return nil
+        }
+        colorMemory.setObject(color, forKey: key as NSString)
+        return Color(uiColor: color)
     }
 }

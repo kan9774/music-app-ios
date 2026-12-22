@@ -22,10 +22,12 @@ final class AudioPlayerModel: ObservableObject {
     @Published private(set) var currentTrack: Track?
     @Published private(set) var queue: [Track] = []
     @Published private(set) var currentIndex: Int?
-    @Published private(set) var currentTime: Double = 0
-    @Published private(set) var duration: Double = 0
     @Published private(set) var shuffleEnabled = false
     @Published private(set) var repeatMode: RepeatMode = .off
+    @Published private(set) var queueTitle = "Reproduciendo"
+
+    /// Tiempo de reproducción aislado para no recalcular las vistas que no lo muestran.
+    let playback = PlaybackClock()
 
     var isPlaying: Bool {
         if case .playing = state {
@@ -44,6 +46,22 @@ final class AudioPlayerModel: ObservableObject {
         guard let position = orderPosition, !order.isEmpty else { return false }
         if position > 0 { return true }
         return repeatMode == .all
+    }
+
+    /// Temas que siguen después del actual según el orden efectivo (aleatorio incluido).
+    var upcomingTracks: [Track] {
+        upcomingIndices.compactMap { queue.indices.contains($0) ? queue[$0] : nil }
+    }
+
+    private var upcomingIndices: [Int] {
+        guard let position = orderPosition, !order.isEmpty else { return [] }
+        return Array(order.dropFirst(position + 1))
+    }
+
+    func playFromUpcoming(at upcomingIndex: Int) {
+        let indices = upcomingIndices
+        guard indices.indices.contains(upcomingIndex) else { return }
+        loadTrack(at: indices[upcomingIndex])
     }
 
     private var configuration: ServerConfiguration?
@@ -73,9 +91,16 @@ final class AudioPlayerModel: ObservableObject {
 
     // MARK: - Reproducción
 
-    func play(tracks: [Track], startAt index: Int, configuration: ServerConfiguration) {
+    func play(
+        tracks: [Track],
+        startAt index: Int,
+        configuration: ServerConfiguration,
+        title: String? = nil
+    ) {
         guard tracks.indices.contains(index) else { return }
         self.configuration = configuration
+        let trimmedTitle = title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        queueTitle = trimmedTitle.isEmpty ? "Reproduciendo" : trimmedTitle
         queue = tracks
         currentIndex = index
         rebuildOrder(keepingCurrent: true)
@@ -211,14 +236,14 @@ final class AudioPlayerModel: ObservableObject {
 
     func seek(to seconds: Double) {
         guard let player = player else { return }
-        let upper = duration > 0 ? duration : seconds
+        let upper = playback.duration > 0 ? playback.duration : seconds
         let clamped = min(max(seconds, 0), upper)
-        currentTime = clamped
+        playback.setTime(clamped)
         let time = CMTime(seconds: clamped, preferredTimescale: 600)
         player.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
             DispatchQueue.main.async {
                 guard let self = self else { return }
-                self.currentTime = clamped
+                self.playback.setTime(clamped)
                 self.updateNowPlaying(rate: self.isPlaying ? 1.0 : 0)
             }
         }
@@ -229,23 +254,31 @@ final class AudioPlayerModel: ObservableObject {
     private func loadTrack(at index: Int) {
         guard queue.indices.contains(index), let configuration = configuration else { return }
         let track = queue[index]
-        guard let url = APIClient.audioURL(for: track, configuration: configuration) else {
-            state = .error("No se pudo armar la dirección del audio.")
-            return
-        }
 
         cleanupPlayer()
         artworkTask?.cancel()
         artworkTask = nil
         currentArtwork = nil
         currentTrack = track
+        PlayHistory.shared.record(track)
         currentIndex = index
         if let position = order.firstIndex(of: index) {
             orderPosition = position
         }
-        currentTime = 0
-        duration = track.duration_seconds ?? 0
+        playback.reset(time: 0, duration: track.duration_seconds ?? 0)
         state = .loading
+
+        let url: URL
+        if let localURL = DownloadsManager.shared.localAudioURL(for: track.id) {
+            url = localURL
+        } else if NetworkMonitor.shared.isConnected,
+                  let streamURL = APIClient.audioURL(for: track, configuration: configuration) {
+            url = streamURL
+        } else {
+            state = .error("Sin conexión. Este tema no está descargado.")
+            updateNowPlaying(rate: 0)
+            return
+        }
 
         do {
             try configureAudioSession()
@@ -263,7 +296,7 @@ final class AudioPlayerModel: ObservableObject {
                 case .readyToPlay:
                     let itemDuration = observedItem.duration.seconds
                     if itemDuration.isFinite && itemDuration > 0 {
-                        self.duration = itemDuration
+                        self.playback.setDuration(itemDuration)
                     }
                     self.state = .playing
                     self.updateNowPlaying(rate: 1.0)
@@ -283,15 +316,15 @@ final class AudioPlayerModel: ObservableObject {
         player = newPlayer
 
         timeObserver = newPlayer.addPeriodicTimeObserver(
-            forInterval: CMTime(seconds: 0.5, preferredTimescale: 600),
+            forInterval: CMTime(seconds: 0.25, preferredTimescale: 600),
             queue: .main
         ) { [weak self] time in
             guard let self = self else { return }
             if time.seconds.isFinite && time.seconds >= 0 {
-                self.currentTime = time.seconds
+                self.playback.updateTime(time.seconds)
             }
             if let itemDuration = self.currentItem?.duration.seconds, itemDuration.isFinite, itemDuration > 0 {
-                self.duration = itemDuration
+                self.playback.setDuration(itemDuration)
             }
         }
 
@@ -332,7 +365,7 @@ final class AudioPlayerModel: ObservableObject {
 
     private func replayCurrentTrack() {
         guard let player = player else { return }
-        currentTime = 0
+        playback.setTime(0)
         player.seek(to: .zero, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] finished in
             DispatchQueue.main.async {
                 guard let self = self else { return }
@@ -355,8 +388,8 @@ final class AudioPlayerModel: ObservableObject {
         if isPlaying {
             state = .paused
         }
-        if duration > 0 {
-            currentTime = duration
+        if playback.duration > 0 {
+            playback.setTime(playback.duration)
         }
         updateNowPlaying(rate: 0)
     }
@@ -500,10 +533,10 @@ final class AudioPlayerModel: ObservableObject {
             MPMediaItemPropertyArtist: track.displayArtist,
             MPMediaItemPropertyAlbumTitle: track.displayAlbum,
             MPNowPlayingInfoPropertyPlaybackRate: rate,
-            MPNowPlayingInfoPropertyElapsedPlaybackTime: currentTime
+            MPNowPlayingInfoPropertyElapsedPlaybackTime: playback.currentTime
         ]
-        if duration > 0 {
-            info[MPMediaItemPropertyPlaybackDuration] = duration
+        if playback.duration > 0 {
+            info[MPMediaItemPropertyPlaybackDuration] = playback.duration
         }
         if let artwork = currentArtwork {
             info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: artwork.size) { _ in artwork }
