@@ -53,6 +53,17 @@ struct MainView: View {
                 Label("Tu biblioteca", systemImage: "books.vertical")
             }
             .tag(2)
+
+            CreateTabView(
+                configuration: configuration,
+                player: player,
+                onOpenPlayer: { showPlayer = true },
+                onOpenSettings: { showSettings = true }
+            )
+            .tabItem {
+                Label("Crear", systemImage: "plus.circle")
+            }
+            .tag(3)
         }
         .tint(Color.appAccent)
         .toolbarBackground(Color.appBackground, for: .tabBar)

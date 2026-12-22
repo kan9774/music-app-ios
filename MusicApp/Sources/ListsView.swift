@@ -6,6 +6,8 @@ struct ListDetailView: View {
     @ObservedObject var player: AudioPlayerModel
     @ObservedObject private var catalog = LocalCatalog.shared
     @ObservedObject private var downloads = DownloadsManager.shared
+    @ObservedObject private var network = NetworkMonitor.shared
+    @State private var showTrackPicker = false
 
     init(
         userList: UserList,
@@ -32,9 +34,9 @@ struct ListDetailView: View {
     private var offlineSummary: String {
         if isOfflineEnabled {
             let downloaded = tracks.filter { downloads.isDownloaded($0.id) }.count
-            return "Disponible sin conexión · \(downloaded) de \(tracks.count) descargados"
+            return "Disponible sin conexi?n ? \(downloaded) de \(tracks.count) descargados"
         }
-        return "Descargá los temas de esta lista para escucharla sin red."
+        return "Descarg? los temas de esta lista para escucharla sin red."
     }
 
     var body: some View {
@@ -47,6 +49,24 @@ struct ListDetailView: View {
         }
         .navigationTitle(currentList.name)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .navigationBarTrailing) {
+                Button {
+                    showTrackPicker = true
+                } label: {
+                    Label("Agregar temas", systemImage: "plus")
+                }
+                .disabled(!network.isConnected)
+            }
+        }
+        .sheet(isPresented: $showTrackPicker) {
+            TrackPickerView(
+                listID: userList.id,
+                listName: currentList.name,
+                configuration: configuration,
+                onDone: {}
+            )
+        }
     }
 
     private var offlineToggle: some View {
@@ -57,7 +77,7 @@ struct ListDetailView: View {
             }
         )) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("Disponible sin conexión")
+                Text("Disponible sin conexi?n")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.white)
                 Text(offlineSummary)
@@ -75,8 +95,26 @@ struct ListDetailView: View {
     @ViewBuilder
     private var content: some View {
         if tracks.isEmpty {
-            Text("Esta lista está vacía.")
-                .foregroundStyle(.secondary)
+            VStack(spacing: 12) {
+                Spacer()
+                Text("Esta lista est? vac?a.")
+                    .foregroundStyle(.secondary)
+                if network.isConnected {
+                    Button {
+                        showTrackPicker = true
+                    } label: {
+                        Label("Agregar temas", systemImage: "plus")
+                    }
+                    .buttonStyle(CompactButtonStyle())
+                } else {
+                    Text("Conectate a la PC para agregar temas.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+            }
+            .frame(maxWidth: .infinity)
+            .padding()
         } else {
             List {
                 ForEach(Array(tracks.enumerated()), id: \.element.id) { index, track in
