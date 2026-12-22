@@ -130,6 +130,36 @@ final class LocalCatalog: ObservableObject {
         persist(snapshot)
     }
 
+    func setLibraryRevision(_ revision: Int) {
+        guard libraryRevision != revision else { return }
+        libraryRevision = revision
+        persist(snapshot())
+    }
+
+    func applyListMetadata(_ list: UserList) {
+        upsertList(list)
+        persist(snapshot())
+    }
+
+    func persistCurrent() {
+        persist(snapshot())
+    }
+
+    func upsertListAndPersist(_ list: UserList) {
+        upsertList(list)
+        persist(snapshot())
+    }
+
+    func removeListAndPersist(id: Int) {
+        removeList(id: id)
+        persist(snapshot())
+    }
+
+    func setListOrderAndPersist(listID: Int, trackIDs: [String]) {
+        setListOrder(listID: listID, trackIDs: trackIDs)
+        persist(snapshot())
+    }
+
     private func applyToMemory(_ snapshot: CatalogSnapshot) {
         tracks = snapshot.tracks
         lists = snapshot.lists
