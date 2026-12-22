@@ -52,7 +52,19 @@ final class LyricsLoader: ObservableObject {
         lines = []
         isLoading = true
 
+        if let local = DownloadsManager.shared.localLyricsText(for: track.id),
+           !local.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            lines = LRCParser.plainLines(from: local)
+            isLoading = false
+            return
+        }
+
         if track.has_lyrics == false {
+            isLoading = false
+            return
+        }
+
+        guard NetworkMonitor.shared.isConnected else {
             isLoading = false
             return
         }

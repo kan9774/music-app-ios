@@ -49,12 +49,22 @@ final class CoverCache {
             return cached
         }
 
+        if let localURL = DownloadsManager.shared.localCoverURL(for: track.id),
+           let data = try? Data(contentsOf: localURL),
+           let image = UIImage(data: data) {
+            memory.setObject(image, forKey: key as NSString, cost: data.count)
+            return image
+        }
+
         let fileURL = diskURL(for: key)
         if let data = try? Data(contentsOf: fileURL), let image = UIImage(data: data) {
             memory.setObject(image, forKey: key as NSString, cost: data.count)
             return image
         }
 
+        guard NetworkMonitor.shared.isConnected else {
+            return nil
+        }
         guard let request = APIClient.coverRequest(for: track, size: size, configuration: configuration) else {
             return nil
         }

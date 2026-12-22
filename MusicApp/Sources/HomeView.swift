@@ -169,6 +169,12 @@ struct ListenNowRow: View {
     let configuration: ServerConfiguration
     let onTap: () -> Void
     let onRemove: (() -> Void)?
+    @ObservedObject private var downloads = DownloadsManager.shared
+    @ObservedObject private var network = NetworkMonitor.shared
+
+    private var canPlay: Bool {
+        downloads.isDownloaded(track.id) || network.isConnected
+    }
 
     var body: some View {
         HStack(spacing: 12) {
@@ -187,10 +193,18 @@ struct ListenNowRow: View {
                             .lineLimit(1)
                     }
                     Spacer(minLength: 8)
+                    if downloads.isDownloaded(track.id) {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.subheadline)
+                            .foregroundStyle(Color.appAccent)
+                            .accessibilityLabel("Descargado")
+                    }
                 }
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .disabled(!canPlay)
+            .opacity(canPlay ? 1 : 0.45)
 
             Menu {
                 Button {

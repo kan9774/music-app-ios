@@ -334,6 +334,12 @@ struct QueueSheet: View {
     @ObservedObject var player: AudioPlayerModel
     let configuration: ServerConfiguration
     @Environment(\.dismiss) private var dismiss
+    @ObservedObject private var downloads = DownloadsManager.shared
+    @ObservedObject private var network = NetworkMonitor.shared
+
+    private func canPlay(_ track: Track) -> Bool {
+        downloads.isDownloaded(track.id) || network.isConnected
+    }
 
     var body: some View {
         NavigationView {
@@ -368,6 +374,11 @@ struct QueueSheet: View {
                                             .lineLimit(1)
                                     }
                                     Spacer(minLength: 8)
+                                    if downloads.isDownloaded(track.id) {
+                                        Image(systemName: "checkmark.circle.fill")
+                                            .font(.subheadline)
+                                            .foregroundStyle(Color.appAccent)
+                                    }
                                     Image(systemName: "line.3.horizontal")
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
@@ -376,6 +387,8 @@ struct QueueSheet: View {
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
+                            .disabled(!canPlay(track))
+                            .opacity(canPlay(track) ? 1 : 0.45)
                             .listRowBackground(Color.clear)
                         }
                     }

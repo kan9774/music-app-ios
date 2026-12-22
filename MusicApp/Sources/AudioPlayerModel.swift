@@ -253,10 +253,6 @@ final class AudioPlayerModel: ObservableObject {
     private func loadTrack(at index: Int) {
         guard queue.indices.contains(index), let configuration = configuration else { return }
         let track = queue[index]
-        guard let url = APIClient.audioURL(for: track, configuration: configuration) else {
-            state = .error("No se pudo armar la dirección del audio.")
-            return
-        }
 
         cleanupPlayer()
         artworkTask?.cancel()
@@ -271,6 +267,18 @@ final class AudioPlayerModel: ObservableObject {
         currentTime = 0
         duration = track.duration_seconds ?? 0
         state = .loading
+
+        let url: URL
+        if let localURL = DownloadsManager.shared.localAudioURL(for: track.id) {
+            url = localURL
+        } else if NetworkMonitor.shared.isConnected,
+                  let streamURL = APIClient.audioURL(for: track, configuration: configuration) {
+            url = streamURL
+        } else {
+            state = .error("Sin conexión. Este tema no está descargado.")
+            updateNowPlaying(rate: 0)
+            return
+        }
 
         do {
             try configureAudioSession()

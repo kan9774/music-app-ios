@@ -14,6 +14,12 @@ struct LibraryTabView: View {
     @ObservedObject private var catalog = LocalCatalog.shared
     @ObservedObject private var downloads = DownloadsManager.shared
     @State private var section: LibrarySection = .lists
+    @State private var onlyDownloaded = false
+
+    private var visibleTracks: [Track] {
+        guard onlyDownloaded else { return catalog.tracks }
+        return catalog.tracks.filter { downloads.isDownloaded($0.id) }
+    }
 
     init(
         configuration: ServerConfiguration,
@@ -46,6 +52,7 @@ struct LibraryTabView: View {
                     if section == .lists {
                         listsContent
                     } else {
+                        downloadedFilter
                         content
                     }
                 }
@@ -60,6 +67,30 @@ struct LibraryTabView: View {
         }
         .navigationViewStyle(.stack)
         .tabPlayerInset(player: player, configuration: configuration, onOpenPlayer: onOpenPlayer)
+    }
+
+    private var downloadedFilter: some View {
+        HStack {
+            Button {
+                onlyDownloaded.toggle()
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: onlyDownloaded ? "checkmark.circle.fill" : "arrow.down.circle")
+                    Text("Descargado")
+                }
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(onlyDownloaded ? Color.appBackground : .white)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(
+                    Capsule().fill(onlyDownloaded ? Color.appAccent : Color.white.opacity(0.12))
+                )
+            }
+            .buttonStyle(.plain)
+            Spacer()
+        }
+        .padding(.horizontal, 16)
+        .padding(.bottom, 6)
     }
 
     private var syncStatusView: some View {
@@ -141,15 +172,18 @@ struct LibraryTabView: View {
                 Text("No hay temas para mostrar.")
                     .foregroundStyle(.secondary)
             }
+        } else if visibleTracks.isEmpty {
+            Text("No hay temas descargados.")
+                .foregroundStyle(.secondary)
         } else {
             List {
-                ForEach(Array(catalog.tracks.enumerated()), id: \.element.id) { index, track in
+                ForEach(Array(visibleTracks.enumerated()), id: \.element.id) { index, track in
                     TrackRow(track: track, configuration: configuration) {
                         player.play(
-                            tracks: catalog.tracks,
+                            tracks: visibleTracks,
                             startAt: index,
                             configuration: configuration,
-                            title: "Canciones"
+                            title: onlyDownloaded ? "Descargados" : "Canciones"
                         )
                     }
                     .listRowBackground(Color.clear)
@@ -167,8 +201,8 @@ struct LibraryTabView: View {
 
     @ViewBuilder
     private var footer: some View {
-        if !catalog.tracks.isEmpty {
-            Text("\(catalog.tracks.count) temas")
+        if !visibleTracks.isEmpty {
+            Text(onlyDownloaded ? "\(visibleTracks.count) descargados" : "\(visibleTracks.count) temas")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity)

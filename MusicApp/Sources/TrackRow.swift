@@ -5,6 +5,15 @@ struct TrackRow: View {
     let configuration: ServerConfiguration
     let onTap: () -> Void
     @ObservedObject private var downloads = DownloadsManager.shared
+    @ObservedObject private var network = NetworkMonitor.shared
+
+    private var downloaded: Bool {
+        downloads.isDownloaded(track.id)
+    }
+
+    private var canPlay: Bool {
+        downloaded || network.isConnected
+    }
 
     var body: some View {
         HStack(spacing: 8) {
@@ -35,6 +44,8 @@ struct TrackRow: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .disabled(!canPlay)
+            .opacity(canPlay ? 1 : 0.45)
 
             Menu {
                 TrackDownloadMenuItems(track: track)
@@ -63,10 +74,12 @@ struct TrackRow: View {
             Image(systemName: "checkmark.circle.fill")
                 .font(.subheadline)
                 .foregroundStyle(Color.appAccent)
+                .accessibilityLabel("Descargado")
         case .failed:
             Image(systemName: "exclamationmark.triangle.fill")
                 .font(.subheadline)
                 .foregroundStyle(Color.appError)
+                .accessibilityLabel("Error de descarga")
         }
     }
 }
