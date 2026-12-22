@@ -351,10 +351,8 @@ struct HomeListCard: View {
     @ObservedObject var player: AudioPlayerModel
     @ObservedObject private var catalog = LocalCatalog.shared
 
-    private let cardSize: CGFloat = 150
-
-    private var coverTrack: Track? {
-        catalog.tracks(inList: userList.id).first
+    private var tracks: [Track] {
+        catalog.tracks(inList: userList.id)
     }
 
     var body: some View {
@@ -365,39 +363,32 @@ struct HomeListCard: View {
                 player: player
             )
         } label: {
-            VStack(alignment: .leading, spacing: 8) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 8)
-                        .fill(Color.white.opacity(0.08))
-                    if let coverTrack = coverTrack {
-                        CoverImage(
-                            track: coverTrack,
-                            pixelSize: 300,
-                            displaySize: cardSize,
-                            configuration: configuration
-                        )
-                        .clipShape(RoundedRectangle(cornerRadius: 8))
-                    } else {
-                        Image(systemName: "music.note")
-                            .font(.system(size: 40, weight: .semibold))
-                            .foregroundStyle(.secondary)
-                    }
+            HStack(spacing: 10) {
+                PlaylistCoverView(
+                    tracks: tracks,
+                    configuration: configuration,
+                    displaySize: 56,
+                    cornerRadius: 6
+                )
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(userList.name)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+
+                    Text("\(userList.track_count) \(userList.track_count == 1 ? "tema" : "temas")")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
                 }
-                .frame(width: cardSize, height: cardSize)
-                .clipShape(RoundedRectangle(cornerRadius: 8))
 
-                Text(userList.name)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.white)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.leading)
-                    .frame(width: cardSize, alignment: .leading)
-
-                Text("\(userList.track_count) \(userList.track_count == 1 ? "tema" : "temas")")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                Spacer(minLength: 0)
             }
+            .frame(width: 220, alignment: .leading)
+            .padding(.vertical, 4)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }

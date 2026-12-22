@@ -49,6 +49,7 @@ struct ListDetailView: View {
         ZStack {
             AppBackground()
             VStack(spacing: 0) {
+                playlistHeader
                 if !tracks.isEmpty {
                     downloadSummary
                 }
@@ -66,7 +67,7 @@ struct ListDetailView: View {
                 content
             }
         }
-        .navigationTitle(currentList.name)
+        .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
@@ -166,6 +167,33 @@ struct ListDetailView: View {
         } message: {
             Text("Se van a quitar las descargas de los temas de esta playlist del dispositivo. La biblioteca del servidor no se modifica.")
         }
+    }
+
+    private var playlistHeader: some View {
+        HStack(alignment: .center, spacing: 14) {
+            PlaylistCoverView(
+                tracks: tracks,
+                configuration: configuration,
+                displaySize: 112,
+                cornerRadius: 10
+            )
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text(currentList.name)
+                    .font(.title2.bold())
+                    .foregroundStyle(.white)
+                    .lineLimit(3)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(tracks.count == 1 ? "1 tema" : "\(tracks.count) temas")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
     }
 
     private var downloadSummary: some View {

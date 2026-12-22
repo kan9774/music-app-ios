@@ -154,9 +154,9 @@ struct LibraryTabView: View {
                             player: player
                         )
                     } label: {
-                        LibraryRow(
-                            track: catalog.tracks(inList: userList.id).first,
-                            title: userList.name,
+                        PlaylistLibraryRow(
+                            userList: userList,
+                            tracks: catalog.tracks(inList: userList.id),
                             subtitle: trackCountText(userList.track_count),
                             configuration: configuration
                         )
@@ -300,6 +300,39 @@ struct LibraryTabView: View {
 
     private func trackCountText(_ count: Int) -> String {
         count == 1 ? "1 tema" : "\(count) temas"
+    }
+}
+
+struct PlaylistLibraryRow: View {
+    let userList: UserList
+    let tracks: [Track]
+    let subtitle: String
+    let configuration: ServerConfiguration
+
+    var body: some View {
+        HStack(spacing: 12) {
+            PlaylistCoverView(
+                tracks: tracks,
+                configuration: configuration,
+                displaySize: 56,
+                cornerRadius: 6
+            )
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(userList.name)
+                    .font(.body.weight(.medium))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                Text(subtitle)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+
+            Spacer(minLength: 8)
+        }
+        .padding(.vertical, 4)
+        .contentShape(Rectangle())
     }
 }
 
