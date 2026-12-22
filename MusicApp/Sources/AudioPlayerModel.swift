@@ -239,6 +239,7 @@ final class AudioPlayerModel: ObservableObject {
         artworkTask = nil
         currentArtwork = nil
         currentTrack = track
+        PlayHistory.shared.record(track)
         currentIndex = index
         if let position = order.firstIndex(of: index) {
             orderPosition = position

@@ -32,7 +32,7 @@ struct ServerInfo: Decodable {
     let limits: Limits?
 }
 
-struct Track: Decodable, Identifiable, Equatable {
+struct Track: Codable, Identifiable, Equatable {
     let id: String
     let title: String
     let artist: String?
