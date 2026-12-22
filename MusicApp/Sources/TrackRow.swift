@@ -53,7 +53,7 @@ struct TrackRow: View {
                 Button {
                     showAddToList = true
                 } label: {
-                    Label("Agregar a lista", systemImage: "text.badge.plus")
+                    Label("Agregar a playlist", systemImage: "text.badge.plus")
                 }
                 Divider()
                 TrackDownloadMenuItems(track: track)

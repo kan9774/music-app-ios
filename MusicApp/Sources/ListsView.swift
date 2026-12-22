@@ -114,13 +114,13 @@ struct ListDetailView: View {
                         Button(role: .destructive) {
                             showDeleteConfirmation = true
                         } label: {
-                            Label("Borrar lista", systemImage: "trash")
+                            Label("Borrar playlist", systemImage: "trash")
                         }
                         .disabled(!network.isConnected || isWorking)
                     } label: {
                         Image(systemName: "ellipsis.circle")
                     }
-                    .accessibilityLabel("Opciones de la lista")
+                    .accessibilityLabel("Opciones de la playlist")
                 }
             }
         }
@@ -133,30 +133,30 @@ struct ListDetailView: View {
                 onDone: {}
             )
         }
-        .alert("Renombrar lista", isPresented: $showRenamePrompt) {
-            TextField("Nombre de la lista", text: $renameText)
+        .alert("Renombrar playlist", isPresented: $showRenamePrompt) {
+            TextField("Nombre de la playlist", text: $renameText)
             Button("Cancelar", role: .cancel) {}
             Button("Guardar") {
                 renameList()
             }
         } message: {
-            Text("Escrib? el nuevo nombre para la lista.")
+            Text("Escribí el nuevo nombre para la playlist.")
         }
-        .alert("Borrar lista", isPresented: $showDeleteConfirmation) {
-            Button("Borrar lista", role: .destructive) {
+        .alert("Borrar playlist", isPresented: $showDeleteConfirmation) {
+            Button("Borrar playlist", role: .destructive) {
                 deleteList()
             }
             Button("Cancelar", role: .cancel) {}
         } message: {
-            Text("Se va a borrar la lista \"\(currentList.name)\". Los temas descargados y la biblioteca no se borran.")
+            Text("Se va a borrar la playlist \"\(currentList.name)\". Los temas descargados y la biblioteca no se borran.")
         }
-        .alert("Descargar lista", isPresented: $showDownloadAllConfirmation) {
+        .alert("Descargar playlist", isPresented: $showDownloadAllConfirmation) {
             Button("Descargar") {
                 downloads.downloadAll(tracks: tracks)
             }
             Button("Cancelar", role: .cancel) {}
         } message: {
-            Text("Se van a descargar \(tracks.count) \(tracks.count == 1 ? "tema" : "temas") de esta lista.")
+            Text("Se van a descargar \(tracks.count) \(tracks.count == 1 ? "tema" : "temas") de esta playlist.")
         }
         .alert("Quitar descargas", isPresented: $showRemoveDownloadsConfirmation) {
             Button("Quitar descargas", role: .destructive) {
@@ -164,7 +164,7 @@ struct ListDetailView: View {
             }
             Button("Cancelar", role: .cancel) {}
         } message: {
-            Text("Se van a quitar las descargas de los temas de esta lista del dispositivo. La biblioteca del servidor no se modifica.")
+            Text("Se van a quitar las descargas de los temas de esta playlist del dispositivo. La biblioteca del servidor no se modifica.")
         }
     }
 
@@ -179,7 +179,7 @@ struct ListDetailView: View {
     }
 
     private var offlineNotice: some View {
-        Text("Sin conexi?n con la PC. No se pueden agregar, quitar, reordenar, renombrar ni borrar listas.")
+        Text("Sin conexión con la PC. No se pueden agregar, quitar, reordenar, renombrar ni borrar playlists.")
             .font(.footnote)
             .foregroundStyle(.secondary)
             .padding(.horizontal, 16)
@@ -193,7 +193,7 @@ struct ListDetailView: View {
         if tracks.isEmpty {
             VStack(spacing: 12) {
                 Spacer()
-                Text("Esta lista est? vac?a.")
+                Text("Esta playlist está vacía.")
                     .foregroundStyle(.secondary)
                 if network.isConnected {
                     Button {
@@ -260,11 +260,11 @@ struct ListDetailView: View {
     private func renameList() {
         let name = renameText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else {
-            errorMessage = "El nombre de la lista no puede estar vac?o."
+            errorMessage = "El nombre de la playlist no puede estar vacío."
             return
         }
         guard network.isConnected else {
-            errorMessage = "Sin conexi?n con la PC. No se puede renombrar la lista."
+            errorMessage = "Sin conexión con la PC. No se puede renombrar la playlist."
             return
         }
         isWorking = true
@@ -288,7 +288,7 @@ struct ListDetailView: View {
 
     private func deleteList() {
         guard network.isConnected else {
-            errorMessage = "Sin conexi?n con la PC. No se puede borrar la lista."
+            errorMessage = "Sin conexión con la PC. No se puede borrar la playlist."
             return
         }
         isWorking = true
@@ -313,7 +313,7 @@ struct ListDetailView: View {
 
     private func removeTrack(_ track: Track) {
         guard network.isConnected else {
-            errorMessage = "Sin conexi?n con la PC. No se puede quitar el tema."
+            errorMessage = "Sin conexión con la PC. No se puede quitar el tema."
             return
         }
         isWorking = true
@@ -337,7 +337,7 @@ struct ListDetailView: View {
 
     private func moveTracks(from source: IndexSet, to destination: Int) {
         guard network.isConnected else {
-            errorMessage = "Sin conexi?n con la PC. No se puede reordenar la lista."
+            errorMessage = "Sin conexión con la PC. No se puede reordenar la playlist."
             return
         }
         var ids = tracks.map { $0.id }

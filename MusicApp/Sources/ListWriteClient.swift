@@ -59,21 +59,21 @@ enum ListWriteError: LocalizedError {
         case .forbidden:
             return "El servidor rechaz? la solicitud. Revis? la conexi?n."
         case .notFound(let message):
-            return message.isEmpty ? "La lista no existe en el servidor." : message
+            return message.isEmpty ? "La playlist no existe en el servidor." : message
         case .itemNotFound:
-            return "Ese tema ya no est? en la lista."
+            return "Ese tema ya no está en la playlist."
         case .duplicateName(let message):
-            return message.isEmpty ? "Ya existe una lista con ese nombre." : message
+            return message.isEmpty ? "Ya existe una playlist con ese nombre." : message
         case .conflict(let message):
             return message.isEmpty ? "No se pudo completar la acci?n." : message
         case .invalidTrackIDs:
             return "Algunos temas ya no existen en la biblioteca y no se pudieron agregar."
         case .orderMismatch:
-            return "La lista cambi? y no se pudo guardar el nuevo orden. Se recarg? el estado actual."
+            return "La playlist cambió y no se pudo guardar el nuevo orden. Se recargó el estado actual."
         case .preconditionRequired:
-            return "Falta informaci?n de versi?n para modificar la lista. Intent? de nuevo."
+            return "Falta información de versión para modificar la playlist. Intentá de nuevo."
         case .preconditionFailed(let message):
-            return message.isEmpty ? "La lista cambi? en la PC. Se recarg? el estado actual." : message
+            return message.isEmpty ? "La playlist cambió en la PC. Se recargó el estado actual." : message
         case .validation(let message):
             return message.isEmpty ? "Los datos enviados no son v?lidos." : message
         case .payloadTooLarge:
@@ -197,7 +197,7 @@ final class ListWriteClient {
                 catalog.removeList(id: listID)
                 catalog.persistCurrent()
             }
-            throw ListWriteError.notFound("La lista ya no existe en el servidor.")
+            throw ListWriteError.notFound("La playlist ya no existe en el servidor.")
         }
         let items = try await fetchAllListItems(listID: listID)
         await MainActor.run {
@@ -337,7 +337,7 @@ final class ListWriteClient {
             if let listID = listIDForRefresh {
                 _ = try? await refreshList(listID: listID)
             }
-            let friendly = message.isEmpty ? "La lista cambi? en la PC. Se recarg? el estado actual." : "La lista cambi? en la PC. Se recarg? el estado actual."
+            let friendly = message.isEmpty ? "La playlist cambió en la PC. Se recargó el estado actual." : "La playlist cambió en la PC. Se recargó el estado actual."
             throw ListWriteError.preconditionFailed(friendly)
         }
 
@@ -360,7 +360,7 @@ final class ListWriteClient {
         case 409:
             return .duplicateName(message)
         case 412:
-            return .preconditionFailed(message.isEmpty ? "La lista cambi? en la PC. Se recarg? el estado actual." : message)
+            return .preconditionFailed(message.isEmpty ? "La playlist cambió en la PC. Se recargó el estado actual." : message)
         case 413:
             return .payloadTooLarge
         case 422:

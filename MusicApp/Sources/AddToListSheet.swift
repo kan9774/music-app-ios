@@ -26,14 +26,14 @@ struct AddToListSheet: View {
                             newListName = ""
                             showNewListPrompt = true
                         } label: {
-                            Label("Lista nueva", systemImage: "plus")
+                            Label("Playlist nueva", systemImage: "plus")
                         }
                         .disabled(!canEdit || isWorking)
                     }
 
-                    Section("Tus listas") {
+                    Section("Tus playlists") {
                         if catalog.lists.isEmpty {
-                            Text("No hay listas todav?a.")
+                            Text("No hay playlists todavía.")
                                 .foregroundStyle(.secondary)
                         } else {
                             ForEach(catalog.lists) { list in
@@ -76,7 +76,7 @@ struct AddToListSheet: View {
                     }
                     if !canEdit {
                         Section {
-                            Text("Sin conexi?n con la PC. No se pueden modificar listas.")
+                            Text("Sin conexión con la PC. No se pueden modificar playlists.")
                                 .font(.footnote)
                                 .foregroundStyle(.secondary)
                         }
@@ -85,7 +85,7 @@ struct AddToListSheet: View {
                 .listStyle(.insetGrouped)
                 .scrollContentBackground(.hidden)
             }
-            .navigationTitle("Agregar a lista")
+            .navigationTitle("Agregar a playlist")
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(Color.appBackground, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
@@ -96,14 +96,14 @@ struct AddToListSheet: View {
                         .disabled(isWorking)
                 }
             }
-            .alert("Lista nueva", isPresented: $showNewListPrompt) {
-                TextField("Nombre de la lista", text: $newListName)
+            .alert("Playlist nueva", isPresented: $showNewListPrompt) {
+                TextField("Nombre de la playlist", text: $newListName)
                 Button("Cancelar", role: .cancel) {}
                 Button("Crear y agregar") {
                     createAndAdd()
                 }
             } message: {
-                Text("Se va a crear la lista y se va a agregar \"\(track.title)\".")
+                Text("Se va a crear la playlist y se va a agregar \"\(track.title)\".")
             }
         }
         .navigationViewStyle(.stack)
@@ -139,7 +139,7 @@ struct AddToListSheet: View {
     private func createAndAdd() {
         let name = newListName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else {
-            errorMessage = "El nombre de la lista no puede estar vac?o."
+            errorMessage = "El nombre de la playlist no puede estar vacío."
             return
         }
         guard canEdit else { return }

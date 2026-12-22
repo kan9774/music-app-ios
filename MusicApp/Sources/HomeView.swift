@@ -267,7 +267,7 @@ struct ListenNowRow: View {
                 Button {
                     showAddToList = true
                 } label: {
-                    Label("Agregar a lista", systemImage: "text.badge.plus")
+                    Label("Agregar a playlist", systemImage: "text.badge.plus")
                 }
                 if let onRemove = onRemove {
                     Button(role: .destructive) {
