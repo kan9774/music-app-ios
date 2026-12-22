@@ -352,6 +352,30 @@ final class DownloadsManager: NSObject, ObservableObject {
         usedSpaceBytes = Self.calculateUsedSpace()
     }
 
+    func deleteAll() {
+        let activeIDs = Array(tasks.keys)
+        for id in activeIDs {
+            explicitlyCancelled.insert(id)
+            tasks[id]?.cancel()
+        }
+        tasks.removeAll()
+        pending.removeAll()
+        desiredManual.removeAll()
+        attempts.removeAll()
+        etagsInFlight.removeAll()
+        serverErrors.removeAll()
+        usedResume.removeAll()
+        retriedFresh.removeAll()
+        records.removeAll()
+        states.removeAll()
+        offlineListIDs.removeAll()
+        persistOfflineLists()
+        try? FileManager.default.removeItem(at: Self.downloadsDirectory)
+        Self.prepareDirectories()
+        saveMetadata()
+        usedSpaceBytes = Self.calculateUsedSpace()
+    }
+
     // MARK: - Listas disponibles sin conexión
 
     func isOfflineList(_ listID: Int) -> Bool {
