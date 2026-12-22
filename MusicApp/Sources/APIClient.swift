@@ -16,6 +16,11 @@ struct ServerInfo: Decodable {
         let range: Bool?
         let covers: Bool?
         let lyrics: Bool?
+        let lists_read: Bool?
+        let lists_write: Bool?
+        let sync: Bool?
+        let downloads: Bool?
+        let youtube: Bool?
     }
 
     struct Limits: Decodable {
@@ -142,6 +147,96 @@ struct APIErrorEnvelope: Decodable {
     let error: BackendError
 }
 
+struct SearchItem: Decodable, Identifiable, Equatable {
+    let video_id: String
+    let title: String
+    let channel: String?
+    let duration_seconds: Double?
+    let thumbnail_url: String?
+    let in_library: Bool?
+    let queued: Bool?
+    let track_id: String?
+
+    var id: String { video_id }
+
+    var displayChannel: String {
+        let value = channel?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return value.isEmpty ? "YouTube" : value
+    }
+
+    var displayTitle: String {
+        let value = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        return value.isEmpty ? video_id : value
+    }
+
+    func makeTrack(trackID: String? = nil) -> Track {
+        Track(
+            id: trackID ?? video_id,
+            title: displayTitle,
+            artist: displayChannel,
+            album: nil,
+            genre: nil,
+            track_number: nil,
+            disc_number: nil,
+            duration_seconds: duration_seconds,
+            size_bytes: nil,
+            added_at: nil,
+            favorite: nil,
+            has_cover: nil,
+            has_lyrics: nil,
+            etag: nil,
+            revision: nil
+        )
+    }
+}
+
+struct SearchResponse: Decodable {
+    let query: String?
+    let offset: Int?
+    let limit: Int?
+    let items: [SearchItem]
+}
+
+struct DownloadJob: Decodable, Equatable {
+    let id: String?
+    let video_id: String
+    let title: String?
+    let channel: String?
+    let state: String
+    let progress: Double?
+    let speed: Double?
+    let eta_seconds: Double?
+    let track_id: String?
+    let error: String?
+
+    var jobID: String {
+        let trimmed = id?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return trimmed.isEmpty ? video_id : trimmed
+    }
+}
+
+struct DownloadsPage: Decodable {
+    let count: Int?
+    let offset: Int?
+    let limit: Int?
+    let items: [DownloadJob]
+}
+
+struct EnqueueDownloadsResponse: Decodable {
+    struct Result: Decodable {
+        let video_id: String
+        let status: String
+    }
+
+    let results: [Result]
+}
+
+struct DeleteDownloadResponse: Decodable {
+    let id: String?
+    let state: String?
+    let removed: Bool?
+}
+
 enum APIClientError: LocalizedError {
     case invalidAddress
     case emptyToken
@@ -155,6 +250,8 @@ enum APIClientError: LocalizedError {
     case decoding
     case incompatible
     case invalidLink
+    case rateLimited(retryAfter: Int?)
+    case searchUnavailable
     case serverMessage(String)
 
     var errorDescription: String? {
@@ -183,6 +280,10 @@ enum APIClientError: LocalizedError {
             return "El servidor no es compatible con esta versión de la app (se requiere API v1 con biblioteca)."
         case .invalidLink:
             return "El enlace no es válido. Pegá el enlace copiado desde la PC (musicapp://connect?...)."
+        case .rateLimited:
+            return "El servidor recibió demasiados pedidos. Probá de nuevo en unos segundos."
+        case .searchUnavailable:
+            return "La búsqueda en YouTube no está disponible en la PC en este momento."
         case .serverMessage(let message):
             return message
         }
@@ -398,13 +499,77 @@ final class APIClient {
         throw APIClient.mapHTTPError(
             status: http.statusCode,
             code: envelope?.error.code,
-            message: envelope?.error.message
+            message: envelope?.error.message,
+            retryAfter: APIClient.retryAfterSeconds(from: http)
         )
     }
 
-    private func authorizedRequest(url: URL) -> URLRequest {
+    func fetchTrack(id: String) async throws -> Track? {
+        let encoded = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
+        guard let url = APIClient.makeURL(configuration: configuration, path: "/api/v1/tracks/\(encoded)") else {
+            throw APIClientError.invalidAddress
+        }
+        var request = authorizedRequest(url: url)
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        return try await sendOptional(request)
+    }
+
+    func searchYouTube(query: String, limit: Int = 20, offset: Int = 0) async throws -> SearchResponse {
+        let items = [
+            URLQueryItem(name: "q", value: query),
+            URLQueryItem(name: "limit", value: String(limit)),
+            URLQueryItem(name: "offset", value: String(offset))
+        ]
+        guard let url = APIClient.makeURL(configuration: configuration, path: "/api/v1/search", queryItems: items) else {
+            throw APIClientError.invalidAddress
+        }
+        var request = authorizedRequest(url: url)
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        return try await send(request)
+    }
+
+    func enqueueDownloads(videoIDs: [String], targetListID: Int? = nil) async throws -> EnqueueDownloadsResponse {
+        guard let url = APIClient.makeURL(configuration: configuration, path: "/api/v1/downloads") else {
+            throw APIClientError.invalidAddress
+        }
+        var payload: [String: Any] = ["video_ids": videoIDs]
+        if let targetListID = targetListID {
+            payload["target_list_id"] = targetListID
+        }
+        let body = try JSONSerialization.data(withJSONObject: payload)
+        var request = authorizedRequest(url: url, method: "POST")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = body
+        return try await send(request)
+    }
+
+    func fetchDownloads(limit: Int = 100, offset: Int = 0) async throws -> DownloadsPage {
+        let items = [
+            URLQueryItem(name: "limit", value: String(limit)),
+            URLQueryItem(name: "offset", value: String(offset))
+        ]
+        guard let url = APIClient.makeURL(configuration: configuration, path: "/api/v1/downloads", queryItems: items) else {
+            throw APIClientError.invalidAddress
+        }
+        var request = authorizedRequest(url: url)
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        return try await send(request)
+    }
+
+    func deleteDownloadJob(videoID: String) async throws -> DeleteDownloadResponse {
+        let encoded = videoID.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? videoID
+        guard let url = APIClient.makeURL(configuration: configuration, path: "/api/v1/downloads/\(encoded)") else {
+            throw APIClientError.invalidAddress
+        }
+        var request = authorizedRequest(url: url, method: "DELETE")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        return try await send(request)
+    }
+
+    private func authorizedRequest(url: URL, method: String = "GET") -> URLRequest {
         var request = URLRequest(url: url)
-        request.httpMethod = "GET"
+        request.httpMethod = method
         request.setValue("Bearer \(configuration.token)", forHTTPHeaderField: "Authorization")
         return request
     }
@@ -447,7 +612,8 @@ final class APIClient {
         throw APIClient.mapHTTPError(
             status: http.statusCode,
             code: envelope?.error.code,
-            message: envelope?.error.message
+            message: envelope?.error.message,
+            retryAfter: APIClient.retryAfterSeconds(from: http)
         )
     }
 
@@ -490,11 +656,27 @@ final class APIClient {
         throw APIClient.mapHTTPError(
             status: http.statusCode,
             code: envelope?.error.code,
-            message: envelope?.error.message
+            message: envelope?.error.message,
+            retryAfter: APIClient.retryAfterSeconds(from: http)
         )
     }
 
-    private static func mapHTTPError(status: Int, code: String?, message: String?) -> APIClientError {
+    private static func retryAfterSeconds(from response: HTTPURLResponse) -> Int? {
+        guard let raw = response.value(forHTTPHeaderField: "Retry-After")?
+            .trimmingCharacters(in: .whitespacesAndNewlines),
+              !raw.isEmpty else {
+            return nil
+        }
+        if let seconds = Int(raw) {
+            return max(0, seconds)
+        }
+        if let value = Double(raw) {
+            return max(0, Int(ceil(value)))
+        }
+        return nil
+    }
+
+    private static func mapHTTPError(status: Int, code: String?, message: String?, retryAfter: Int? = nil) -> APIClientError {
         let trimmed = message?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         switch status {
         case 401:
@@ -504,7 +686,9 @@ final class APIClient {
         case 404:
             return .serverMessage(trimmed.isEmpty ? "El recurso no existe en el servidor." : trimmed)
         case 429:
-            return .serverMessage(trimmed.isEmpty ? "El servidor recibió demasiados pedidos. Probá de nuevo en unos segundos." : trimmed)
+            return .rateLimited(retryAfter: retryAfter)
+        case 503 where code == "search_unavailable":
+            return .searchUnavailable
         case 500...599:
             return .serverMessage(trimmed.isEmpty ? "El servidor tuvo un error interno." : trimmed)
         default:

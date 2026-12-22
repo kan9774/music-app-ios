@@ -9,10 +9,14 @@ final class NetworkMonitor: ObservableObject {
     @Published private(set) var isWiFi = true
     @Published private(set) var isExpensive = false
 
-    var onPathChange: (() -> Void)?
-
+    private var pathChangeHandlers: [() -> Void] = []
     private let monitor = NWPathMonitor()
     private let queue = DispatchQueue(label: "com.kan9774.musicappios.network-monitor")
+
+    /// Agrega un observador; se invoca en el hilo principal cuando cambia la red.
+    func addPathChangeHandler(_ handler: @escaping () -> Void) {
+        pathChangeHandlers.append(handler)
+    }
 
     private init() {
         monitor.pathUpdateHandler = { [weak self] path in
@@ -28,7 +32,9 @@ final class NetworkMonitor: ObservableObject {
                 self.isWiFi = wifi
                 self.isExpensive = expensive
                 if changed {
-                    self.onPathChange?()
+                    for handler in self.pathChangeHandlers {
+                        handler()
+                    }
                 }
             }
         }
