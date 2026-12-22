@@ -6,6 +6,7 @@ struct TrackRow: View {
     let onTap: () -> Void
     @ObservedObject private var downloads = DownloadsManager.shared
     @ObservedObject private var network = NetworkMonitor.shared
+    @State private var showAddToList = false
 
     private var downloaded: Bool {
         downloads.isDownloaded(track.id)
@@ -48,6 +49,12 @@ struct TrackRow: View {
             .opacity(canPlay ? 1 : 0.45)
 
             Menu {
+                Button {
+                    showAddToList = true
+                } label: {
+                    Label("Agregar a lista", systemImage: "text.badge.plus")
+                }
+                Divider()
                 TrackDownloadMenuItems(track: track)
             } label: {
                 Image(systemName: "ellipsis")
@@ -57,6 +64,9 @@ struct TrackRow: View {
                     .contentShape(Rectangle())
             }
             .accessibilityLabel("Opciones de \(track.title)")
+        }
+        .sheet(isPresented: $showAddToList) {
+            AddToListSheet(track: track, configuration: configuration)
         }
     }
 

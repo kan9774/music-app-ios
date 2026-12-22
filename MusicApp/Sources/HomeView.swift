@@ -171,6 +171,7 @@ struct ListenNowRow: View {
     let onRemove: (() -> Void)?
     @ObservedObject private var downloads = DownloadsManager.shared
     @ObservedObject private var network = NetworkMonitor.shared
+    @State private var showAddToList = false
 
     private var canPlay: Bool {
         downloads.isDownloaded(track.id) || network.isConnected
@@ -212,6 +213,11 @@ struct ListenNowRow: View {
                 } label: {
                     Label("Reproducir", systemImage: "play.fill")
                 }
+                Button {
+                    showAddToList = true
+                } label: {
+                    Label("Agregar a lista", systemImage: "text.badge.plus")
+                }
                 if let onRemove = onRemove {
                     Button(role: .destructive) {
                         onRemove()
@@ -231,6 +237,9 @@ struct ListenNowRow: View {
             .accessibilityLabel("Opciones de \(track.title)")
         }
         .padding(.vertical, 4)
+        .sheet(isPresented: $showAddToList) {
+            AddToListSheet(track: track, configuration: configuration)
+        }
     }
 }
 
