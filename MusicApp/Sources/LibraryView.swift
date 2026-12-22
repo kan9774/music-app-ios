@@ -1,8 +1,12 @@
 import SwiftUI
 
-enum LibrarySection: Hashable {
-    case lists
-    case tracks
+enum LibrarySection: String, CaseIterable, Identifiable {
+    case playlists = "Playlists"
+    case albums = "Álbumes"
+    case artists = "Artistas"
+    case downloaded = "Descargado"
+
+    var id: String { rawValue }
 }
 
 struct LibraryTabView: View {
@@ -13,12 +17,18 @@ struct LibraryTabView: View {
     let onOpenSettings: () -> Void
     @ObservedObject private var catalog = LocalCatalog.shared
     @ObservedObject private var downloads = DownloadsManager.shared
-    @State private var section: LibrarySection = .lists
-    @State private var onlyDownloaded = false
+    @State private var section: LibrarySection = .playlists
 
-    private var visibleTracks: [Track] {
-        guard onlyDownloaded else { return catalog.tracks }
-        return catalog.tracks.filter { downloads.isDownloaded($0.id) }
+    private var albums: [CatalogCollection] {
+        CatalogGrouping.albums(from: catalog.tracks)
+    }
+
+    private var artists: [CatalogCollection] {
+        CatalogGrouping.artists(from: catalog.tracks)
+    }
+
+    private var downloadedTracks: [Track] {
+        catalog.tracks.filter { downloads.isDownloaded($0.id) }
     }
 
     init(
@@ -40,21 +50,8 @@ struct LibraryTabView: View {
             ZStack {
                 AppBackground()
                 VStack(spacing: 0) {
-                    Picker("Sección", selection: $section) {
-                        Text("Listas").tag(LibrarySection.lists)
-                        Text("Canciones").tag(LibrarySection.tracks)
-                    }
-                    .pickerStyle(.segmented)
-                    .padding(.horizontal, 16)
-                    .padding(.top, 8)
-                    .padding(.bottom, 6)
-
-                    if section == .lists {
-                        listsContent
-                    } else {
-                        downloadedFilter
-                        content
-                    }
+                    sectionChips
+                    content
                 }
             }
             .navigationTitle("Tu biblioteca")
@@ -69,60 +66,49 @@ struct LibraryTabView: View {
         .tabPlayerInset(player: player, configuration: configuration, onOpenPlayer: onOpenPlayer)
     }
 
-    private var downloadedFilter: some View {
-        HStack {
-            Button {
-                onlyDownloaded.toggle()
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: onlyDownloaded ? "checkmark.circle.fill" : "arrow.down.circle")
-                    Text("Descargado")
+    private var sectionChips: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(LibrarySection.allCases) { item in
+                    Button {
+                        section = item
+                    } label: {
+                        Text(item.rawValue)
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(section == item ? Color.appBackground : Color.white)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 8)
+                            .background(
+                                Capsule().fill(section == item ? Color.appAccent : Color.white.opacity(0.12))
+                            )
+                    }
+                    .buttonStyle(.plain)
                 }
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(onlyDownloaded ? Color.appBackground : .white)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-                .background(
-                    Capsule().fill(onlyDownloaded ? Color.appAccent : Color.white.opacity(0.12))
-                )
             }
-            .buttonStyle(.plain)
-            Spacer()
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
         }
-        .padding(.horizontal, 16)
-        .padding(.bottom, 6)
-    }
-
-    private var syncStatusView: some View {
-        VStack(spacing: 12) {
-            if sync.isSyncing {
-                ProgressView()
-                    .tint(Color.appAccent)
-            } else if let error = sync.lastError {
-                Text(error)
-                    .multilineTextAlignment(.center)
-                    .foregroundStyle(Color.appError)
-                    .fixedSize(horizontal: false, vertical: true)
-                Button("Reintentar") {
-                    Task { await sync.sync(force: true) }
-                }
-                .buttonStyle(CompactButtonStyle())
-            }
-        }
-        .padding()
+        .background(Color.appBackground)
     }
 
     @ViewBuilder
-    private var listsContent: some View {
+    private var content: some View {
+        switch section {
+        case .playlists:
+            playlistsContent
+        case .albums:
+            albumsContent
+        case .artists:
+            artistsContent
+        case .downloaded:
+            downloadedContent
+        }
+    }
+
+    @ViewBuilder
+    private var playlistsContent: some View {
         if catalog.lists.isEmpty {
-            Spacer()
-            if sync.isSyncing || sync.lastError != nil {
-                syncStatusView
-            } else {
-                Text("Todavía no hay listas propias.")
-                    .foregroundStyle(.secondary)
-            }
-            Spacer()
+            emptyState(message: "Todavía no hay playlists propias.")
         } else {
             List {
                 ForEach(catalog.lists) { userList in
@@ -133,55 +119,15 @@ struct LibraryTabView: View {
                             player: player
                         )
                     } label: {
-                        VStack(alignment: .leading, spacing: 2) {
-                                Text(userList.name)
-                                    .font(.body)
-                                    .foregroundStyle(.white)
-                                    .lineLimit(1)
-                                Text("\(userList.track_count) \(userList.track_count == 1 ? "tema" : "temas")")
-                                    .font(.subheadline)
-                                    .foregroundStyle(.secondary)
-                            }
-                        .padding(.vertical, 4)
-                    }
-                    .listRowBackground(Color.clear)
-                }
-            }
-            .listStyle(.plain)
-            .scrollContentBackground(.hidden)
-            .refreshable {
-                await sync.sync(force: true)
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var content: some View {
-        if catalog.tracks.isEmpty {
-            if sync.isSyncing || sync.lastError != nil {
-                syncStatusView
-            } else {
-                Text("No hay temas para mostrar.")
-                    .foregroundStyle(.secondary)
-            }
-        } else if visibleTracks.isEmpty {
-            Text("No hay temas descargados.")
-                .foregroundStyle(.secondary)
-        } else {
-            List {
-                ForEach(Array(visibleTracks.enumerated()), id: \.element.id) { index, track in
-                    TrackRow(track: track, configuration: configuration) {
-                        player.play(
-                            tracks: visibleTracks,
-                            startAt: index,
-                            configuration: configuration,
-                            title: onlyDownloaded ? "Descargados" : "Canciones"
+                        LibraryRow(
+                            track: catalog.tracks(inList: userList.id).first,
+                            title: userList.name,
+                            subtitle: trackCountText(userList.track_count),
+                            configuration: configuration
                         )
                     }
                     .listRowBackground(Color.clear)
                 }
-                footer
-                    .listRowBackground(Color.clear)
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
@@ -192,13 +138,180 @@ struct LibraryTabView: View {
     }
 
     @ViewBuilder
-    private var footer: some View {
-        if !visibleTracks.isEmpty {
-            Text(onlyDownloaded ? "\(visibleTracks.count) descargados" : "\(visibleTracks.count) temas")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity)
+    private var albumsContent: some View {
+        if albums.isEmpty {
+            emptyState(message: "Todavía no hay álbumes en tu biblioteca.", showSyncStatus: catalog.tracks.isEmpty)
+        } else {
+            List {
+                ForEach(albums) { album in
+                    NavigationLink {
+                        CatalogCollectionView(
+                            collection: album,
+                            configuration: configuration,
+                            player: player
+                        )
+                    } label: {
+                        LibraryRow(
+                            track: album.coverTrack,
+                            title: album.title,
+                            subtitle: trackCountText(album.tracks.count),
+                            configuration: configuration
+                        )
+                    }
+                    .listRowBackground(Color.clear)
+                }
+            }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .refreshable {
+                await sync.sync(force: true)
+            }
         }
+    }
+
+    @ViewBuilder
+    private var artistsContent: some View {
+        if artists.isEmpty {
+            emptyState(message: "Todavía no hay artistas en tu biblioteca.", showSyncStatus: catalog.tracks.isEmpty)
+        } else {
+            List {
+                ForEach(artists) { artist in
+                    NavigationLink {
+                        CatalogCollectionView(
+                            collection: artist,
+                            configuration: configuration,
+                            player: player
+                        )
+                    } label: {
+                        LibraryRow(
+                            track: artist.coverTrack,
+                            title: artist.title,
+                            subtitle: trackCountText(artist.tracks.count),
+                            configuration: configuration
+                        )
+                    }
+                    .listRowBackground(Color.clear)
+                }
+            }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .refreshable {
+                await sync.sync(force: true)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var downloadedContent: some View {
+        if catalog.tracks.isEmpty {
+            emptyState(message: "Todavía no hay temas en tu biblioteca.")
+        } else if downloadedTracks.isEmpty {
+            emptyState(message: "No hay temas descargados.", showSyncStatus: false)
+        } else {
+            List {
+                ForEach(Array(downloadedTracks.enumerated()), id: \.element.id) { index, track in
+                    TrackRow(track: track, configuration: configuration) {
+                        player.play(
+                            tracks: downloadedTracks,
+                            startAt: index,
+                            configuration: configuration,
+                            title: "Descargado"
+                        )
+                    }
+                    .listRowBackground(Color.clear)
+                }
+
+                Text("\(downloadedTracks.count) \(downloadedTracks.count == 1 ? "descargado" : "descargados")")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity)
+                    .listRowBackground(Color.clear)
+            }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .refreshable {
+                await sync.sync(force: true)
+            }
+        }
+    }
+
+    private func emptyState(message: String, showSyncStatus: Bool = true) -> some View {
+        VStack(spacing: 12) {
+            if showSyncStatus && sync.isSyncing {
+                ProgressView()
+                    .tint(Color.appAccent)
+            } else if showSyncStatus, let error = sync.lastError {
+                Text(error)
+                    .font(.footnote)
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(Color.appError)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button("Reintentar") {
+                    Task { await sync.sync(force: true) }
+                }
+                .buttonStyle(CompactButtonStyle())
+            } else {
+                Text(message)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            }
+            Spacer()
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(.top, 28)
+        .padding(.horizontal, 24)
+    }
+
+    private func trackCountText(_ count: Int) -> String {
+        count == 1 ? "1 tema" : "\(count) temas"
+    }
+}
+
+struct LibraryRow: View {
+    let track: Track?
+    let title: String
+    let subtitle: String
+    let configuration: ServerConfiguration
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Group {
+                if let track = track {
+                    CoverImage(
+                        track: track,
+                        pixelSize: 150,
+                        displaySize: 52,
+                        configuration: configuration
+                    )
+                } else {
+                    ZStack {
+                        Rectangle()
+                            .fill(Color.white.opacity(0.08))
+                        Image(systemName: "music.note")
+                            .font(.system(size: 18, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(width: 52, height: 52)
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.body.weight(.medium))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                Text(subtitle)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+
+            Spacer(minLength: 8)
+        }
+        .padding(.vertical, 4)
+        .contentShape(Rectangle())
     }
 }
 
