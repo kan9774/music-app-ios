@@ -308,6 +308,56 @@ final class APIClient {
         return try await send(request)
     }
 
+    func fetchLyrics(trackID: String) async throws -> String? {
+        guard let url = APIClient.makeURL(
+            configuration: configuration,
+            path: "/api/v1/tracks/\(trackID)/lyrics"
+        ) else {
+            throw APIClientError.invalidAddress
+        }
+        var request = authorizedRequest(url: url)
+        request.setValue("text/plain", forHTTPHeaderField: "Accept")
+
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await session.data(for: request)
+        } catch let urlError as URLError {
+            switch urlError.code {
+            case .timedOut:
+                throw APIClientError.timeout
+            case .cannotConnectToHost, .cannotFindHost, .networkConnectionLost, .notConnectedToInternet, .dnsLookupFailed, .secureConnectionFailed, .cannotLoadFromNetwork:
+                throw APIClientError.cannotConnect
+            case .cancelled:
+                throw CancellationError()
+            default:
+                throw APIClientError.network
+            }
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            throw APIClientError.network
+        }
+
+        guard let http = response as? HTTPURLResponse else {
+            throw APIClientError.invalidResponse
+        }
+        if http.statusCode == 404 {
+            return nil
+        }
+        if (200...299).contains(http.statusCode) {
+            let text = String(data: data, encoding: .utf8) ?? String(decoding: data, as: UTF8.self)
+            return text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : text
+        }
+
+        let envelope = try? JSONDecoder().decode(APIErrorEnvelope.self, from: data)
+        throw APIClient.mapHTTPError(
+            status: http.statusCode,
+            code: envelope?.error.code,
+            message: envelope?.error.message
+        )
+    }
+
     private func authorizedRequest(url: URL) -> URLRequest {
         var request = URLRequest(url: url)
         request.httpMethod = "GET"

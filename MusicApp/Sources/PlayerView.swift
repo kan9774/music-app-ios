@@ -6,6 +6,14 @@ struct PlayerView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var artworkColor: Color?
     @State private var showQueue = false
+    @State private var showLyrics = false
+    @StateObject private var lyrics: LyricsLoader
+
+    init(player: AudioPlayerModel, configuration: ServerConfiguration) {
+        self.player = player
+        self.configuration = configuration
+        _lyrics = StateObject(wrappedValue: LyricsLoader(configuration: configuration))
+    }
 
     var body: some View {
         ZStack {
@@ -83,6 +91,10 @@ struct PlayerView: View {
                                     .fixedSize(horizontal: false, vertical: true)
                             }
 
+                            if !lyrics.lines.isEmpty {
+                                lyricsCard
+                            }
+
                             Button {
                                 showQueue = true
                             } label: {
@@ -122,9 +134,46 @@ struct PlayerView: View {
             guard !Task.isCancelled, player.currentTrack?.id == track.id else { return }
             artworkColor = color
         }
+        .task(id: "\(player.currentTrack?.id ?? "")-\(player.currentTrack?.revision ?? 0)") {
+            guard let track = player.currentTrack else { return }
+            await lyrics.load(for: track)
+        }
         .sheet(isPresented: $showQueue) {
             QueueSheet(player: player, configuration: configuration)
         }
+        .fullScreenCover(isPresented: $showLyrics) {
+            LyricsView(
+                lines: lyrics.lines,
+                title: player.currentTrack?.title ?? "",
+                artist: player.currentTrack?.displayArtist ?? "",
+                artworkColor: artworkColor
+            )
+        }
+    }
+
+    private var lyricsCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Vista previa de la letra")
+                .font(.headline)
+                .foregroundStyle(.white)
+            Text(lyrics.lines.prefix(4).joined(separator: "\n"))
+                .font(.subheadline)
+                .foregroundStyle(.white.opacity(0.8))
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button("Mostrar letra") {
+                showLyrics = true
+            }
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(Color.appAccent)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16)
+        .background(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(Color.white.opacity(0.10))
+        )
     }
 
     private var topBar: some View {
