@@ -185,25 +185,22 @@ struct MiniPlayerBar: View {
     @ObservedObject var player: AudioPlayerModel
     let configuration: ServerConfiguration
     let onOpen: () -> Void
+    @State private var artworkColor: Color?
 
     var body: some View {
         if let track = player.currentTrack {
+            let cardColor = artworkColor ?? Color(white: 0.16)
             HStack(spacing: 10) {
                 Button(action: onOpen) {
                     HStack(spacing: 10) {
                         CoverImage(track: track, pixelSize: 96, displaySize: 44, configuration: configuration)
-                            .cornerRadius(4)
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(track.title)
-                                .font(.subheadline)
-                                .foregroundStyle(.white)
-                                .lineLimit(1)
-                            Text(track.displayArtist)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                        }
+                            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        Text("\(track.title) • \(track.displayArtist)")
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
                     }
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
 
@@ -214,30 +211,41 @@ struct MiniPlayerBar: View {
                 } label: {
                     if case .loading = player.state {
                         ProgressView()
-                            .tint(Color.appAccent)
+                            .tint(.white)
                     } else {
                         Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-                            .font(.title3)
-                            .foregroundStyle(Color.appAccent)
+                            .font(.title2)
+                            .foregroundStyle(.white)
+                            .frame(width: 36, height: 36)
                     }
                 }
                 .accessibilityLabel(player.isPlaying ? "Pausa" : "Reproducir")
-
-                Button {
-                    player.next()
-                } label: {
-                    Image(systemName: "forward.fill")
-                        .foregroundStyle(player.hasNext ? Color.white : Color.secondary)
-                }
-                .disabled(!player.hasNext)
-                .accessibilityLabel("Siguiente")
             }
-            .padding(.horizontal, 12)
+            .padding(.horizontal, 10)
             .padding(.vertical, 8)
-            .background(Color.appBackgroundDark)
-            .overlay(alignment: .top) {
-                Divider()
+            .background(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(cardColor)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .stroke(Color.white.opacity(0.10), lineWidth: 0.5)
+            )
+            .shadow(color: .black.opacity(0.35), radius: 8, y: 3)
+            .padding(.horizontal, 10)
+            .padding(.top, 4)
+            .padding(.bottom, 6)
+            .task(id: "\(track.id)-\(track.revision ?? 0)") {
+                artworkColor = nil
+                let color = await CoverCache.shared.averageColor(
+                    for: track,
+                    size: 300,
+                    configuration: configuration
+                )
+                guard !Task.isCancelled, player.currentTrack?.id == track.id else { return }
+                artworkColor = color
             }
+            .animation(.easeInOut(duration: 0.3), value: artworkColor)
         }
     }
 }
