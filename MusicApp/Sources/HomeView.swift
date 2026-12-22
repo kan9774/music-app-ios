@@ -40,6 +40,8 @@ struct HomeTabView: View {
                     VStack(alignment: .leading, spacing: 24) {
                         listenNowSection
                         listsSection
+                        albumsSection
+                        genresSection
                     }
                     .padding(.horizontal, 16)
                     .padding(.top, 8)
@@ -121,7 +123,7 @@ struct HomeTabView: View {
     @ViewBuilder
     private var listsSection: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Tus listas")
+            Text("Tus playlists")
                 .font(.title2.bold())
                 .foregroundStyle(.white)
 
@@ -143,7 +145,7 @@ struct HomeTabView: View {
                 }
                 .frame(maxWidth: .infinity)
             } else if catalog.lists.isEmpty {
-                Text("Todavía no hay listas propias.")
+                Text("Todavía no hay playlists propias.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             } else {
@@ -152,6 +154,55 @@ struct HomeTabView: View {
                         ForEach(catalog.lists) { userList in
                             HomeListCard(
                                 userList: userList,
+                                configuration: configuration,
+                                player: player
+                            )
+                        }
+                    }
+                    .padding(.vertical, 2)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var albumsSection: some View {
+        collectionSection(
+            title: "Álbumes",
+            collections: CatalogGrouping.albums(from: catalog.tracks),
+            emptyMessage: "Todavía no hay álbumes en tu biblioteca."
+        )
+    }
+
+    @ViewBuilder
+    private var genresSection: some View {
+        collectionSection(
+            title: "Géneros",
+            collections: CatalogGrouping.genres(from: catalog.tracks),
+            emptyMessage: "Todavía no hay géneros en tu biblioteca."
+        )
+    }
+
+    private func collectionSection(
+        title: String,
+        collections: [CatalogCollection],
+        emptyMessage: String
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(title)
+                .font(.title2.bold())
+                .foregroundStyle(.white)
+
+            if collections.isEmpty {
+                Text(emptyMessage)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(alignment: .top, spacing: 14) {
+                        ForEach(collections) { collection in
+                            HomeCollectionCard(
+                                collection: collection,
                                 configuration: configuration,
                                 player: player
                             )
@@ -240,6 +291,54 @@ struct ListenNowRow: View {
         .sheet(isPresented: $showAddToList) {
             AddToListSheet(track: track, configuration: configuration)
         }
+    }
+}
+
+struct HomeCollectionCard: View {
+    let collection: CatalogCollection
+    let configuration: ServerConfiguration
+    @ObservedObject var player: AudioPlayerModel
+
+    private let cardSize: CGFloat = 150
+
+    var body: some View {
+        NavigationLink {
+            CatalogCollectionView(
+                collection: collection,
+                configuration: configuration,
+                player: player
+            )
+        } label: {
+            VStack(alignment: .leading, spacing: 8) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 8)
+                        .fill(Color.white.opacity(0.08))
+                    if let coverTrack = collection.coverTrack {
+                        CoverImage(
+                            track: coverTrack,
+                            pixelSize: 300,
+                            displaySize: cardSize,
+                            configuration: configuration
+                        )
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                    } else {
+                        Image(systemName: "music.note")
+                            .font(.system(size: 40, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .frame(width: cardSize, height: cardSize)
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+
+                Text(collection.title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+                    .frame(width: cardSize, alignment: .leading)
+            }
+        }
+        .buttonStyle(.plain)
     }
 }
 

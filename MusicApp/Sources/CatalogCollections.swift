@@ -23,6 +23,15 @@ enum CatalogGrouping {
         }
     }
 
+    static func genres(from tracks: [Track]) -> [CatalogCollection] {
+        let withGenre = tracks.filter { track in
+            !(track.genre ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+        return grouped(withGenre) { track in
+            track.genre ?? ""
+        }
+    }
+
     private static func grouped(_ tracks: [Track], key: (Track) -> String) -> [CatalogCollection] {
         var order: [String] = []
         var buckets: [String: [Track]] = [:]
