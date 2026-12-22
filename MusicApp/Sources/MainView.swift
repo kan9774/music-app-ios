@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct MainView: View {
     let configuration: ServerConfiguration
@@ -15,6 +16,13 @@ struct MainView: View {
         self.configuration = configuration
         _session = ObservedObject(wrappedValue: session)
         _sync = StateObject(wrappedValue: SyncManager(configuration: configuration))
+        let appearance = UITabBarAppearance()
+        appearance.configureWithOpaqueBackground()
+        appearance.backgroundColor = UIColor(red: 14.0 / 255.0, green: 14.0 / 255.0, blue: 14.0 / 255.0, alpha: 1.0)
+        appearance.shadowColor = UIColor(white: 1.0, alpha: 0.14)
+        UITabBar.appearance().standardAppearance = appearance
+        UITabBar.appearance().scrollEdgeAppearance = appearance
+        UITabBar.appearance().isTranslucent = false
     }
 
     var body: some View {

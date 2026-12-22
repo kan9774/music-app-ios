@@ -418,11 +418,9 @@ struct MiniPlayerBar: View {
     @ObservedObject var player: AudioPlayerModel
     let configuration: ServerConfiguration
     let onOpen: () -> Void
-    @State private var artworkColor: Color?
 
     var body: some View {
         if let track = player.currentTrack {
-            let cardColor = artworkColor ?? Color.appBackground
             HStack(spacing: 10) {
                 Button(action: onOpen) {
                     HStack(spacing: 10) {
@@ -454,31 +452,15 @@ struct MiniPlayerBar: View {
                 }
                 .accessibilityLabel(player.isPlaying ? "Pausa" : "Reproducir")
             }
-            .padding(.horizontal, 10)
+            .padding(.horizontal, 16)
             .padding(.vertical, 8)
-            .background(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(cardColor)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .stroke(Color.white.opacity(0.10), lineWidth: 0.5)
-            )
-            .shadow(color: .black.opacity(0.35), radius: 8, y: 3)
-            .padding(.horizontal, 10)
-            .padding(.top, 4)
-            .padding(.bottom, 6)
-            .task(id: "\(track.id)-\(track.revision ?? 0)") {
-                artworkColor = nil
-                let color = await CoverCache.shared.averageColor(
-                    for: track,
-                    size: 300,
-                    configuration: configuration
-                )
-                guard !Task.isCancelled, player.currentTrack?.id == track.id else { return }
-                artworkColor = color
+            .frame(maxWidth: .infinity)
+            .background(Color.appBackground)
+            .overlay(alignment: .top) {
+                Rectangle()
+                    .fill(Color.appLine)
+                    .frame(height: 0.5)
             }
-            .animation(.easeInOut(duration: 0.3), value: artworkColor)
         }
     }
 }
