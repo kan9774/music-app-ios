@@ -75,7 +75,7 @@ struct TracksPage: Decodable {
     let etag: String?
 }
 
-struct UserList: Decodable, Identifiable, Equatable {
+struct UserList: Codable, Identifiable, Equatable {
     let id: Int
     let name: String
     let track_count: Int

@@ -1,70 +1,11 @@
 import SwiftUI
 
-final class HomeModel: ObservableObject {
-    @Published private(set) var lists: [UserList] = []
-    @Published private(set) var latestTracks: [Track] = []
-    @Published private(set) var isLoading = false
-    @Published private(set) var listsError: String?
-    @Published private(set) var tracksError: String?
-
-    private let client: APIClient
-    private var requestID = UUID()
-
-    init(configuration: ServerConfiguration) {
-        self.client = APIClient(configuration: configuration)
-    }
-
-    func loadInitialIfNeeded() async {
-        if lists.isEmpty && latestTracks.isEmpty && !isLoading {
-            await reload()
-        }
-    }
-
-    @MainActor
-    func reload() async {
-        let newRequestID = UUID()
-        requestID = newRequestID
-        isLoading = true
-        listsError = nil
-        tracksError = nil
-
-        do {
-            let response = try await client.fetchLists()
-            guard requestID == newRequestID else { return }
-            lists = response.items
-        } catch is CancellationError {
-            guard requestID == newRequestID else { return }
-            isLoading = false
-            return
-        } catch {
-            guard requestID == newRequestID else { return }
-            listsError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
-        }
-
-        do {
-            let page = try await client.fetchTracks(limit: 10, offset: 0)
-            guard requestID == newRequestID else { return }
-            latestTracks = page.items
-        } catch is CancellationError {
-            guard requestID == newRequestID else { return }
-            isLoading = false
-            return
-        } catch {
-            guard requestID == newRequestID else { return }
-            tracksError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
-        }
-
-        guard requestID == newRequestID else { return }
-        isLoading = false
-    }
-}
-
 struct HomeTabView: View {
     let configuration: ServerConfiguration
     @ObservedObject var player: AudioPlayerModel
     let onOpenPlayer: () -> Void
     let onOpenSettings: () -> Void
-    @StateObject private var model: HomeModel
+    @ObservedObject private var catalog = LocalCatalog.shared
     @ObservedObject private var history = PlayHistory.shared
 
     init(
@@ -77,11 +18,10 @@ struct HomeTabView: View {
         self.player = player
         self.onOpenPlayer = onOpenPlayer
         self.onOpenSettings = onOpenSettings
-        _model = StateObject(wrappedValue: HomeModel(configuration: configuration))
     }
 
     private var listenNowTracks: [Track] {
-        history.tracks.isEmpty ? model.latestTracks : history.tracks
+        history.tracks.isEmpty ? Array(catalog.tracks.prefix(10)) : history.tracks
     }
 
     private var isUsingHistory: Bool {
@@ -102,9 +42,6 @@ struct HomeTabView: View {
                     .padding(.top, 8)
                     .padding(.bottom, 24)
                 }
-                .refreshable {
-                    await model.reload()
-                }
             }
             .navigationTitle("Inicio")
             .toolbarBackground(Color.appBackground, for: .navigationBar)
@@ -116,9 +53,6 @@ struct HomeTabView: View {
         }
         .navigationViewStyle(.stack)
         .tabPlayerInset(player: player, configuration: configuration, onOpenPlayer: onOpenPlayer)
-        .task {
-            await model.loadInitialIfNeeded()
-        }
     }
 
     @ViewBuilder
@@ -128,24 +62,7 @@ struct HomeTabView: View {
                 .font(.title2.bold())
                 .foregroundStyle(.white)
 
-            if model.isLoading && listenNowTracks.isEmpty {
-                ProgressView()
-                    .tint(Color.appAccent)
-                    .frame(maxWidth: .infinity, alignment: .center)
-                    .padding(.vertical, 12)
-            } else if let error = model.tracksError, listenNowTracks.isEmpty {
-                VStack(spacing: 10) {
-                    Text(error)
-                        .font(.footnote)
-                        .foregroundStyle(Color.appError)
-                        .multilineTextAlignment(.center)
-                    Button("Reintentar") {
-                        Task { await model.reload() }
-                    }
-                    .buttonStyle(CompactButtonStyle())
-                }
-                .frame(maxWidth: .infinity)
-            } else if listenNowTracks.isEmpty {
+            if listenNowTracks.isEmpty {
                 Text("Todavía no agregaste temas a tu biblioteca.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
@@ -185,31 +102,14 @@ struct HomeTabView: View {
                 .font(.title2.bold())
                 .foregroundStyle(.white)
 
-            if model.isLoading && model.lists.isEmpty {
-                ProgressView()
-                    .tint(Color.appAccent)
-                    .frame(maxWidth: .infinity, alignment: .center)
-                    .padding(.vertical, 12)
-            } else if let error = model.listsError, model.lists.isEmpty {
-                VStack(spacing: 10) {
-                    Text(error)
-                        .font(.footnote)
-                        .foregroundStyle(Color.appError)
-                        .multilineTextAlignment(.center)
-                    Button("Reintentar") {
-                        Task { await model.reload() }
-                    }
-                    .buttonStyle(CompactButtonStyle())
-                }
-                .frame(maxWidth: .infinity)
-            } else if model.lists.isEmpty {
+            if catalog.lists.isEmpty {
                 Text("Todavía no hay listas propias.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             } else {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(alignment: .top, spacing: 14) {
-                        ForEach(model.lists) { userList in
+                        ForEach(catalog.lists) { userList in
                             HomeListCard(
                                 userList: userList,
                                 configuration: configuration,
@@ -282,9 +182,13 @@ struct HomeListCard: View {
     let userList: UserList
     let configuration: ServerConfiguration
     @ObservedObject var player: AudioPlayerModel
-    @State private var coverTrack: Track?
+    @ObservedObject private var catalog = LocalCatalog.shared
 
     private let cardSize: CGFloat = 150
+
+    private var coverTrack: Track? {
+        catalog.tracks(inList: userList.id).first
+    }
 
     var body: some View {
         NavigationLink {
@@ -329,11 +233,5 @@ struct HomeListCard: View {
             }
         }
         .buttonStyle(.plain)
-        .task(id: "\(userList.id)-\(userList.revision ?? 0)") {
-            let client = APIClient(configuration: configuration)
-            if let page = try? await client.fetchListItems(listID: userList.id, limit: 1, offset: 0) {
-                coverTrack = page.items.first?.track
-            }
-        }
     }
 }

@@ -10,8 +10,7 @@ struct LibraryTabView: View {
     @ObservedObject var player: AudioPlayerModel
     let onOpenPlayer: () -> Void
     let onOpenSettings: () -> Void
-    @StateObject private var model: LibraryModel
-    @StateObject private var listsModel: ListsModel
+    @ObservedObject private var catalog = LocalCatalog.shared
     @State private var section: LibrarySection = .lists
 
     init(
@@ -24,8 +23,6 @@ struct LibraryTabView: View {
         self.player = player
         self.onOpenPlayer = onOpenPlayer
         self.onOpenSettings = onOpenSettings
-        _model = StateObject(wrappedValue: LibraryModel(configuration: configuration))
-        _listsModel = StateObject(wrappedValue: ListsModel(configuration: configuration))
     }
 
     var body: some View {
@@ -59,48 +56,18 @@ struct LibraryTabView: View {
         }
         .navigationViewStyle(.stack)
         .tabPlayerInset(player: player, configuration: configuration, onOpenPlayer: onOpenPlayer)
-        .task {
-            await model.loadInitialIfNeeded()
-            await listsModel.loadInitialIfNeeded()
-        }
     }
 
     @ViewBuilder
     private var listsContent: some View {
-        if listsModel.isLoading && listsModel.lists.isEmpty {
-            Spacer()
-            ProgressView("Cargando listas…")
-                .tint(Color.appAccent)
-                .foregroundStyle(.white)
-            Spacer()
-        } else if let error = listsModel.errorMessage, listsModel.lists.isEmpty {
-            Spacer()
-            VStack(spacing: 12) {
-                Text(error)
-                    .multilineTextAlignment(.center)
-                    .foregroundStyle(Color.appError)
-                    .fixedSize(horizontal: false, vertical: true)
-                Button("Reintentar") {
-                    Task { await listsModel.reload() }
-                }
-                .buttonStyle(CompactButtonStyle())
-            }
-            .padding()
-            Spacer()
-        } else if listsModel.lists.isEmpty {
+        if catalog.lists.isEmpty {
             Spacer()
             Text("Todavía no hay listas propias.")
                 .foregroundStyle(.secondary)
             Spacer()
         } else {
             List {
-                if let error = listsModel.errorMessage {
-                    Text(error)
-                        .font(.footnote)
-                        .foregroundStyle(Color.appError)
-                        .listRowBackground(Color.clear)
-                }
-                ForEach(listsModel.lists) { userList in
+                ForEach(catalog.lists) { userList in
                     NavigationLink {
                         ListDetailView(
                             userList: userList,
@@ -124,55 +91,26 @@ struct LibraryTabView: View {
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
-            .refreshable {
-                await listsModel.reload()
-            }
         }
     }
 
     @ViewBuilder
     private var content: some View {
-        if model.isLoading && model.tracks.isEmpty {
-            ProgressView("Cargando biblioteca…")
-                .tint(Color.appAccent)
-                .foregroundStyle(.white)
-        } else if let error = model.errorMessage, model.tracks.isEmpty {
-            VStack(spacing: 12) {
-                Text(error)
-                    .multilineTextAlignment(.center)
-                    .foregroundStyle(Color.appError)
-                    .fixedSize(horizontal: false, vertical: true)
-                Button("Reintentar") {
-                    Task { await model.reload(query: "") }
-                }
-                .buttonStyle(CompactButtonStyle())
-            }
-            .padding()
-        } else if model.tracks.isEmpty {
+        if catalog.tracks.isEmpty {
             Text("No hay temas para mostrar.")
                 .foregroundStyle(.secondary)
         } else {
             List {
-                if let error = model.errorMessage {
-                    Text(error)
-                        .font(.footnote)
-                        .foregroundStyle(Color.appError)
-                }
-                ForEach(Array(model.tracks.enumerated()), id: \.element.id) { index, track in
+                ForEach(Array(catalog.tracks.enumerated()), id: \.element.id) { index, track in
                     TrackRow(track: track, configuration: configuration) {
                         player.play(
-                            tracks: model.tracks,
+                            tracks: catalog.tracks,
                             startAt: index,
                             configuration: configuration,
                             title: "Canciones"
                         )
                     }
                     .listRowBackground(Color.clear)
-                    .onAppear {
-                        if index >= model.tracks.count - 3 {
-                            Task { await model.loadMore() }
-                        }
-                    }
                 }
                 footer
                     .listRowBackground(Color.clear)
@@ -184,30 +122,8 @@ struct LibraryTabView: View {
 
     @ViewBuilder
     private var footer: some View {
-        if model.isLoadingMore {
-            ProgressView()
-                .tint(Color.appAccent)
-                .frame(maxWidth: .infinity)
-        } else if let loadMoreError = model.loadMoreErrorMessage {
-            VStack(spacing: 8) {
-                Text(loadMoreError)
-                    .font(.footnote)
-                    .foregroundStyle(Color.appError)
-                    .multilineTextAlignment(.center)
-                Button("Reintentar") {
-                    Task { await model.loadMore() }
-                }
-                .buttonStyle(CompactButtonStyle())
-            }
-            .frame(maxWidth: .infinity)
-        } else if model.hasMore {
-            Button("Cargar más") {
-                Task { await model.loadMore() }
-            }
-            .buttonStyle(CompactButtonStyle())
-            .frame(maxWidth: .infinity)
-        } else if model.total > 0 {
-            Text("\(model.total) temas")
+        if !catalog.tracks.isEmpty {
+            Text("\(catalog.tracks.count) temas")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity)
@@ -220,9 +136,8 @@ struct SearchTabView: View {
     @ObservedObject var player: AudioPlayerModel
     let onOpenPlayer: () -> Void
     let onOpenSettings: () -> Void
-    @StateObject private var model: LibraryModel
+    @ObservedObject private var catalog = LocalCatalog.shared
     @State private var query = ""
-    @State private var searchTask: Task<Void, Never>?
 
     init(
         configuration: ServerConfiguration,
@@ -234,7 +149,10 @@ struct SearchTabView: View {
         self.player = player
         self.onOpenPlayer = onOpenPlayer
         self.onOpenSettings = onOpenSettings
-        _model = StateObject(wrappedValue: LibraryModel(configuration: configuration))
+    }
+
+    private var results: [Track] {
+        catalog.searchTracks(query)
     }
 
     var body: some View {
@@ -245,12 +163,6 @@ struct SearchTabView: View {
             }
             .navigationTitle("Buscar")
             .searchable(text: $query, prompt: "Título, artista…")
-            .onSubmit(of: .search) {
-                runSearch(query)
-            }
-            .onChange(of: query) { newValue in
-                runSearch(newValue)
-            }
             .toolbarBackground(Color.appBackground, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
             .toolbarColorScheme(.dark, for: .navigationBar)
@@ -262,71 +174,27 @@ struct SearchTabView: View {
         .tabPlayerInset(player: player, configuration: configuration, onOpenPlayer: onOpenPlayer)
     }
 
-    private func runSearch(_ text: String) {
-        searchTask?.cancel()
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.isEmpty {
-            return
-        }
-        searchTask = Task {
-            try? await Task.sleep(nanoseconds: 350_000_000)
-            guard !Task.isCancelled else { return }
-            await model.reload(query: trimmed)
-        }
-    }
-
     @ViewBuilder
     private var content: some View {
         if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             Text("Buscá por título o artista en tu biblioteca.")
                 .foregroundStyle(.secondary)
                 .padding()
-        } else if model.isLoading && model.tracks.isEmpty {
-            ProgressView("Buscando…")
-                .tint(Color.appAccent)
-                .foregroundStyle(.white)
-        } else if let error = model.errorMessage, model.tracks.isEmpty {
-            VStack(spacing: 12) {
-                Text(error)
-                    .multilineTextAlignment(.center)
-                    .foregroundStyle(Color.appError)
-                Button("Reintentar") {
-                    runSearch(query)
-                }
-                .buttonStyle(CompactButtonStyle())
-            }
-            .padding()
-        } else if model.tracks.isEmpty {
+        } else if results.isEmpty {
             Text("No se encontraron temas.")
                 .foregroundStyle(.secondary)
         } else {
             List {
-                ForEach(Array(model.tracks.enumerated()), id: \.element.id) { index, track in
+                ForEach(Array(results.enumerated()), id: \.element.id) { index, track in
                     TrackRow(track: track, configuration: configuration) {
                         player.play(
-                            tracks: model.tracks,
+                            tracks: results,
                             startAt: index,
                             configuration: configuration,
                             title: "Buscar"
                         )
                     }
                     .listRowBackground(Color.clear)
-                    .onAppear {
-                        if index >= model.tracks.count - 3 {
-                            Task { await model.loadMore() }
-                        }
-                    }
-                }
-                if model.isLoadingMore {
-                    ProgressView()
-                        .tint(Color.appAccent)
-                        .frame(maxWidth: .infinity)
-                        .listRowBackground(Color.clear)
-                } else if let loadMoreError = model.loadMoreErrorMessage {
-                    Text(loadMoreError)
-                        .font(.footnote)
-                        .foregroundStyle(Color.appError)
-                        .listRowBackground(Color.clear)
                 }
             }
             .listStyle(.plain)
