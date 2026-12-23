@@ -293,6 +293,10 @@ struct AlbumDetailView: View {
             || active != nil
             || (track.state == "encontrado" && videoID != nil)
         let rowStatus = showStatus ? status(for: track) : nil
+        let canPlay: Bool = {
+            guard let local = local else { return false }
+            return downloads.isDownloaded(local.id) || network.isConnected
+        }()
 
         return AlbumTrackRow(
             index: index,
@@ -302,6 +306,8 @@ struct AlbumDetailView: View {
             hasActiveRequest: active != nil,
             resultStatus: albumResultStatuses[track.track_id],
             isWorking: isEnqueueing,
+            canPlay: canPlay,
+            onPlay: { play(track) },
             onAction: { handleDownloadAction(for: track) },
             onPick: { pickerTrack = track }
         )
@@ -326,8 +332,13 @@ struct AlbumDetailView: View {
     }
 
     private func localTrack(for track: AlbumTrack) -> Track? {
-        if let trackID = track.library_track_id, let found = catalog.track(id: trackID) {
-            return found
+        if let trackID = track.library_track_id, !trackID.isEmpty {
+            if let found = catalog.track(id: trackID) {
+                return found
+            }
+            // La biblioteca local puede no haberse sincronizado todavía, pero
+            // el álbum ya dice que el tema está en la PC con ese ID.
+            return makeLibraryTrack(for: track, id: trackID)
         }
         if let chosen = track.chosen, let found = catalog.track(id: chosen) {
             return found
@@ -342,13 +353,57 @@ struct AlbumDetailView: View {
         }
 
         let wantedTitle = normalize(track.title)
-        guard !wantedTitle.isEmpty else { return nil }
-        let wantedArtist = normalize(track.artist ?? albumInfo.artist ?? "")
-        return catalog.tracks.first { candidate in
-            guard normalize(candidate.title) == wantedTitle else { return false }
-            if wantedArtist.isEmpty { return true }
-            return normalize(candidate.displayArtist) == wantedArtist
-        } ?? catalog.tracks.first { normalize($0.title) == wantedTitle }
+        if !wantedTitle.isEmpty {
+            let wantedArtist = normalize(track.artist ?? albumInfo.artist ?? "")
+            if let found = catalog.tracks.first(where: { candidate in
+                guard normalize(candidate.title) == wantedTitle else { return false }
+                if wantedArtist.isEmpty { return true }
+                return normalize(candidate.displayArtist) == wantedArtist
+            }) ?? catalog.tracks.first(where: { normalize($0.title) == wantedTitle }) {
+                return found
+            }
+        }
+
+        if let request = activeRequest(for: track),
+           let trackID = request.trackID,
+           !trackID.isEmpty {
+            return makeLibraryTrack(for: track, id: trackID)
+        }
+        return nil
+    }
+
+    private func makeLibraryTrack(for track: AlbumTrack, id: String) -> Track {
+        Track(
+            id: id,
+            title: track.title,
+            artist: track.artist ?? albumInfo.artist,
+            album: albumInfo.name,
+            genre: albumInfo.genre,
+            track_number: track.track_number,
+            disc_number: track.disc_number,
+            duration_seconds: track.durationSeconds,
+            size_bytes: nil,
+            added_at: nil,
+            favorite: nil,
+            has_cover: nil,
+            has_lyrics: nil,
+            etag: nil,
+            revision: nil
+        )
+    }
+
+    private func play(_ track: AlbumTrack) {
+        let queue = playableTracks
+        guard let target = localTrack(for: track),
+              let startIndex = queue.firstIndex(where: { $0.id == target.id }) else {
+            return
+        }
+        player.play(
+            tracks: queue,
+            startAt: startIndex,
+            configuration: configuration,
+            title: albumInfo.name
+        )
     }
 
     private func makeSearchItem(for track: AlbumTrack, videoID: String) -> SearchItem {
@@ -709,6 +764,8 @@ private struct AlbumTrackRow: View {
     let hasActiveRequest: Bool
     let resultStatus: String?
     let isWorking: Bool
+    let canPlay: Bool
+    let onPlay: () -> Void
     let onAction: () -> Void
     let onPick: () -> Void
 
@@ -756,34 +813,42 @@ private struct AlbumTrackRow: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Text("\(track.track_number ?? index + 1)")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .monospacedDigit()
-                .frame(width: 22, alignment: .trailing)
+            Button(action: onPlay) {
+                HStack(spacing: 10) {
+                    Text("\(track.track_number ?? index + 1)")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                        .frame(width: 22, alignment: .trailing)
 
-            VStack(alignment: .leading, spacing: 3) {
-                Text(track.title)
-                    .font(.body)
-                    .foregroundStyle(.white)
-                    .lineLimit(2)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(track.title)
+                            .font(.body)
+                            .foregroundStyle(.white)
+                            .lineLimit(2)
 
-                HStack(spacing: 6) {
-                    Text(track.displayArtist)
-                    if let duration = track.durationSeconds {
-                        Text("·")
-                        Text(duration.formattedDuration)
-                            .monospacedDigit()
+                        HStack(spacing: 6) {
+                            Text(track.displayArtist)
+                            if let duration = track.durationSeconds {
+                                Text("·")
+                                Text(duration.formattedDuration)
+                                    .monospacedDigit()
+                            }
+                        }
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+
+                        badges
                     }
+
+                    Spacer(minLength: 8)
                 }
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-
-                badges
+                .contentShape(Rectangle())
             }
-
-            Spacer(minLength: 8)
+            .buttonStyle(.plain)
+            .disabled(!canPlay)
+            .accessibilityLabel("Reproducir \(track.title)")
 
             trailingControl
         }
