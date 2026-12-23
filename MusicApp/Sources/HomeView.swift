@@ -170,6 +170,7 @@ struct HomeTabView: View {
         collectionSection(
             title: "Álbumes",
             collections: CatalogGrouping.albums(from: catalog.tracks),
+            kind: .album,
             emptyMessage: "Todavía no hay álbumes en tu biblioteca."
         )
     }
@@ -179,6 +180,7 @@ struct HomeTabView: View {
         collectionSection(
             title: "Géneros",
             collections: CatalogGrouping.genres(from: catalog.tracks),
+            kind: .genre,
             emptyMessage: "Todavía no hay géneros en tu biblioteca."
         )
     }
@@ -186,6 +188,7 @@ struct HomeTabView: View {
     private func collectionSection(
         title: String,
         collections: [CatalogCollection],
+        kind: LibraryCollectionKind,
         emptyMessage: String
     ) -> some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -203,8 +206,10 @@ struct HomeTabView: View {
                         ForEach(collections) { collection in
                             HomeCollectionCard(
                                 collection: collection,
+                                kind: kind,
                                 configuration: configuration,
-                                player: player
+                                player: player,
+                                onRefresh: { await sync.sync(force: true) }
                             )
                         }
                     }
@@ -299,24 +304,35 @@ struct ListenNowRow: View {
 
 struct HomeCollectionCard: View {
     let collection: CatalogCollection
+    let kind: LibraryCollectionKind
     let configuration: ServerConfiguration
     @ObservedObject var player: AudioPlayerModel
+    let onRefresh: () async -> Void
 
     private let cardSize: CGFloat = 150
 
     var body: some View {
         NavigationLink {
-            CatalogCollectionView(
-                collection: collection,
+            AlbumDetailView(
+                libraryCollection: collection,
+                kind: kind,
                 configuration: configuration,
-                player: player
+                player: player,
+                onRefresh: onRefresh
             )
         } label: {
             VStack(alignment: .leading, spacing: 8) {
                 ZStack {
                     RoundedRectangle(cornerRadius: 8)
                         .fill(Color.white.opacity(0.08))
-                    if let coverTrack = collection.coverTrack {
+                    if kind == .genre {
+                        PlaylistCoverView(
+                            tracks: collection.tracks,
+                            configuration: configuration,
+                            displaySize: cardSize,
+                            cornerRadius: 8
+                        )
+                    } else if let coverTrack = collection.coverTrack {
                         CoverImage(
                             track: coverTrack,
                             pixelSize: 300,

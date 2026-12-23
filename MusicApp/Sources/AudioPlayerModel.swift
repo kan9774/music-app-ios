@@ -107,6 +107,22 @@ final class AudioPlayerModel: ObservableObject {
         loadTrack(at: index)
     }
 
+    func playShuffled(
+        tracks: [Track],
+        configuration: ServerConfiguration,
+        title: String? = nil
+    ) {
+        guard !tracks.isEmpty else { return }
+        shuffleEnabled = true
+        let randomIndex = Int.random(in: tracks.indices)
+        play(
+            tracks: tracks,
+            startAt: randomIndex,
+            configuration: configuration,
+            title: title
+        )
+    }
+
     func togglePlayPause() {
         switch state {
         case .playing:

@@ -7,8 +7,8 @@ enum TrackDownloadStatus: Equatable {
     case notInLibrary
     /// Está en la PC pero falta bajarlo al iPhone.
     case inLibraryOnly
-    /// Descarga en curso (en la PC o pasando al iPhone).
-    case inProgress
+    /// Descarga en curso (en la PC o pasando al iPhone). `nil` si no hay porcentaje.
+    case inProgress(progress: Double?)
     /// Está en la PC y también descargado en el iPhone.
     case both
     /// En la PC, esperando pasar al iPhone (sin Wi‑Fi o app cerrada).
@@ -18,13 +18,18 @@ enum TrackDownloadStatus: Equatable {
 }
 
 enum DownloadStatusResolver {
+    static func progressValue(_ progress: Double?) -> Double? {
+        guard let progress = progress, progress > 0 else { return nil }
+        return min(max(progress, 0), 1)
+    }
+
     static func status(for track: Track) -> TrackDownloadStatus {
         let manager = DownloadsManager.shared
         switch manager.state(for: track.id) {
         case .downloaded:
             return .both
-        case .downloading:
-            return .inProgress
+        case .downloading(let progress):
+            return .inProgress(progress: progressValue(progress))
         case .pending:
             return .pending
         case .failed(let message):
@@ -37,8 +42,10 @@ enum DownloadStatusResolver {
             switch request.phase {
             case .error:
                 return .error(request.errorMessage ?? "No se pudo descargar.")
-            case .queued, .downloading:
-                return .inProgress
+            case .queued:
+                return .inProgress(progress: nil)
+            case .downloading:
+                return .inProgress(progress: progressValue(request.progress))
             case .awaitingDevice:
                 return .pending
             }
@@ -67,8 +74,8 @@ enum DownloadStatusResolver {
             switch manager.state(for: trackID) {
             case .downloaded:
                 return .both
-            case .downloading:
-                return .inProgress
+            case .downloading(let progress):
+                return .inProgress(progress: progressValue(progress))
             case .pending:
                 return .pending
             case .failed(let message):
@@ -86,8 +93,8 @@ enum DownloadStatusResolver {
             switch manager.state(for: requestTrackID) {
             case .downloaded:
                 return .both
-            case .downloading:
-                return .inProgress
+            case .downloading(let progress):
+                return .inProgress(progress: progressValue(progress))
             case .pending:
                 return .pending
             case .failed(let message):
@@ -98,8 +105,10 @@ enum DownloadStatusResolver {
             switch request.phase {
             case .error:
                 return .error(request.errorMessage ?? "No se pudo descargar.")
-            case .queued, .downloading:
-                return .inProgress
+            case .queued:
+                return .inProgress(progress: nil)
+            case .downloading:
+                return .inProgress(progress: progressValue(request.progress))
             case .awaitingDevice:
                 return .pending
             }
@@ -110,7 +119,7 @@ enum DownloadStatusResolver {
             return .inLibraryOnly
         }
         if item.queued == true {
-            return .inProgress
+            return .inProgress(progress: nil)
         }
         return .notInLibrary
     }
@@ -229,22 +238,6 @@ enum DownloadStatusAction {
     }
 }
 
-struct SpinningArrows: View {
-    @State private var isSpinning = false
-
-    var body: some View {
-        Image(systemName: "arrow.triangle.2.circlepath")
-            .rotationEffect(.degrees(isSpinning ? 360 : 0))
-            .animation(
-                Animation.linear(duration: 0.9).repeatForever(autoreverses: false),
-                value: isSpinning
-            )
-            .onAppear {
-                isSpinning = true
-            }
-    }
-}
-
 struct DownloadStatusControl: View {
     let status: TrackDownloadStatus
     var showLabel: Bool = false
@@ -257,13 +250,20 @@ struct DownloadStatusControl: View {
                 .font(.title3)
                 .foregroundStyle(Color.appAccent)
                 .frame(minWidth: 32, minHeight: 44)
-                .accessibilityLabel("Descargado en el iPhone")
-        case .inProgress:
+                .accessibilityLabel("Descargado en el iPhone y en la PC")
+        case .inProgress(let progress):
             Button(action: action) {
-                SpinningArrows()
-                    .font(.title3)
-                    .foregroundStyle(Color.appAccent)
-                    .frame(minWidth: 32, minHeight: 44)
+                Group {
+                    if let progress = progress, progress > 0 {
+                        ProgressView(value: min(max(progress, 0), 1))
+                            .progressViewStyle(.circular)
+                    } else {
+                        ProgressView()
+                            .progressViewStyle(.circular)
+                    }
+                }
+                .tint(Color.appAccent)
+                .frame(minWidth: 32, minHeight: 44)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Descarga en curso. Tocar para cancelar")
@@ -275,15 +275,15 @@ struct DownloadStatusControl: View {
                     .frame(minWidth: 32, minHeight: 44)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Descargar")
+            .accessibilityLabel("Descargar de YouTube")
         case .inLibraryOnly:
             Button(action: action) {
                 HStack(spacing: 6) {
-                    Image(systemName: "arrow.down.circle")
+                    Image(systemName: "arrow.triangle.2.circlepath")
                         .font(.title3)
                         .foregroundStyle(.white.opacity(0.85))
                     if showLabel {
-                        Text("En tu biblioteca")
+                        Text("En la PC")
                             .font(.caption.weight(.medium))
                             .foregroundStyle(.secondary)
                             .lineLimit(2)
@@ -293,7 +293,7 @@ struct DownloadStatusControl: View {
                 .frame(minHeight: 44)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("En tu biblioteca. Descargar al iPhone")
+            .accessibilityLabel("En la PC. Tocar para pasar al iPhone")
         case .pending:
             Button(action: action) {
                 HStack(spacing: 6) {

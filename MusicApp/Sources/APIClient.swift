@@ -21,6 +21,7 @@ struct ServerInfo: Decodable {
         let sync: Bool?
         let downloads: Bool?
         let youtube: Bool?
+        let albums: Bool?
     }
 
     struct Limits: Decodable {
@@ -197,6 +198,90 @@ struct SearchResponse: Decodable {
     let items: [SearchItem]
 }
 
+struct AlbumSummary: Decodable, Equatable, Identifiable {
+    let collection_id: Int
+    let name: String
+    let artist: String?
+    let year: String?
+    let track_count: Int?
+    let artwork_url: String?
+    let genre: String?
+    let country: String?
+
+    var id: Int { collection_id }
+}
+
+struct AlbumsResponse: Decodable {
+    let query: String?
+    let offset: Int?
+    let limit: Int?
+    let items: [AlbumSummary]
+}
+
+struct AlbumCandidate: Decodable, Equatable, Identifiable {
+    let video_id: String
+    let title: String
+    let channel: String?
+    let duration_seconds: Int?
+    let thumbnail_url: String?
+    let score: Double?
+    let reason_flags: [String]?
+
+    var id: String { video_id }
+}
+
+struct AlbumTrack: Decodable, Equatable, Identifiable {
+    let track_id: Int
+    let track_number: Int?
+    let disc_number: Int?
+    let disc_total: Int?
+    let disc_count: Int?
+    let title: String
+    let artist: String?
+    let duration_ms: Int?
+    let state: String
+    let in_library: Bool?
+    let library_track_id: String?
+    let chosen: String?
+    let candidates: [AlbumCandidate]?
+
+    var id: Int { track_id }
+
+    var displayArtist: String {
+        let value = artist?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return value.isEmpty ? "Artista desconocido" : value
+    }
+
+    var durationSeconds: Double? {
+        guard let duration_ms = duration_ms, duration_ms > 0 else { return nil }
+        return Double(duration_ms) / 1000.0
+    }
+}
+
+struct AlbumMatching: Decodable, Equatable {
+    let done: Bool?
+    let ready: Int?
+    let total: Int?
+}
+
+struct AlbumDetailResponse: Decodable, Equatable {
+    let album: AlbumSummary
+    let tracks: [AlbumTrack]
+    let matching: AlbumMatching
+}
+
+struct AlbumDownloadResult: Decodable, Equatable {
+    let track_id: Int
+    let video_id: String?
+    let status: String
+}
+
+struct AlbumDownloadResponse: Decodable {
+    let collection_id: Int?
+    let mode: String?
+    let results: [AlbumDownloadResult]
+}
+
 struct DownloadJob: Decodable, Equatable {
     let id: String?
     let video_id: String
@@ -252,6 +337,7 @@ enum APIClientError: LocalizedError {
     case invalidLink
     case rateLimited(retryAfter: Int?)
     case searchUnavailable
+    case albumsUnavailable
     case serverMessage(String)
 
     var errorDescription: String? {
@@ -284,6 +370,8 @@ enum APIClientError: LocalizedError {
             return "El servidor recibió demasiados pedidos. Probá de nuevo en unos segundos."
         case .searchUnavailable:
             return "La búsqueda en YouTube no está disponible en la PC en este momento."
+        case .albumsUnavailable:
+            return "La búsqueda de álbumes no está disponible en la PC en este momento."
         case .serverMessage(let message):
             return message
         }
@@ -528,6 +616,77 @@ final class APIClient {
         return try await send(request)
     }
 
+    func searchAlbums(query: String, limit: Int = 20, offset: Int = 0) async throws -> AlbumsResponse {
+        let items = [
+            URLQueryItem(name: "q", value: query),
+            URLQueryItem(name: "limit", value: String(limit)),
+            URLQueryItem(name: "offset", value: String(offset))
+        ]
+        guard let url = APIClient.makeURL(configuration: configuration, path: "/api/v1/albums", queryItems: items) else {
+            throw APIClientError.invalidAddress
+        }
+        var request = authorizedRequest(url: url)
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        return try await send(request)
+    }
+
+    func fetchAlbum(collectionID: Int) async throws -> AlbumDetailResponse {
+        guard let url = APIClient.makeURL(
+            configuration: configuration,
+            path: "/api/v1/albums/\(collectionID)"
+        ) else {
+            throw APIClientError.invalidAddress
+        }
+        var request = authorizedRequest(url: url)
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        return try await send(request)
+    }
+
+    func downloadAlbumMissing(collectionID: Int, targetListID: Int? = nil) async throws -> AlbumDownloadResponse {
+        var payload: [String: Any] = ["mode": "missing"]
+        if let targetListID = targetListID {
+            payload["target_list_id"] = targetListID
+        }
+        return try await sendAlbumDownload(collectionID: collectionID, payload: payload)
+    }
+
+    func downloadAlbumSelection(
+        collectionID: Int,
+        tracks: [(trackID: Int, videoID: String?)],
+        targetListID: Int? = nil
+    ) async throws -> AlbumDownloadResponse {
+        let encodedTracks: [[String: Any]] = tracks.map { entry in
+            var item: [String: Any] = ["track_id": entry.trackID]
+            if let videoID = entry.videoID, !videoID.isEmpty {
+                item["video_id"] = videoID
+            }
+            return item
+        }
+        var payload: [String: Any] = [
+            "mode": "selection",
+            "tracks": encodedTracks
+        ]
+        if let targetListID = targetListID {
+            payload["target_list_id"] = targetListID
+        }
+        return try await sendAlbumDownload(collectionID: collectionID, payload: payload)
+    }
+
+    private func sendAlbumDownload(collectionID: Int, payload: [String: Any]) async throws -> AlbumDownloadResponse {
+        guard let url = APIClient.makeURL(
+            configuration: configuration,
+            path: "/api/v1/albums/\(collectionID)/downloads"
+        ) else {
+            throw APIClientError.invalidAddress
+        }
+        let body = try JSONSerialization.data(withJSONObject: payload)
+        var request = authorizedRequest(url: url, method: "POST")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = body
+        return try await send(request)
+    }
+
     func enqueueDownloads(videoIDs: [String], targetListID: Int? = nil) async throws -> EnqueueDownloadsResponse {
         guard let url = APIClient.makeURL(configuration: configuration, path: "/api/v1/downloads") else {
             throw APIClientError.invalidAddress
@@ -689,6 +848,8 @@ final class APIClient {
             return .rateLimited(retryAfter: retryAfter)
         case 503 where code == "search_unavailable":
             return .searchUnavailable
+        case 503 where code == "albums_unavailable":
+            return .albumsUnavailable
         case 500...599:
             return .serverMessage(trimmed.isEmpty ? "El servidor tuvo un error interno." : trimmed)
         default:

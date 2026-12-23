@@ -180,10 +180,12 @@ struct LibraryTabView: View {
             List {
                 ForEach(albums) { album in
                     NavigationLink {
-                        CatalogCollectionView(
-                            collection: album,
+                        AlbumDetailView(
+                            libraryCollection: album,
+                            kind: .album,
                             configuration: configuration,
-                            player: player
+                            player: player,
+                            onRefresh: { await sync.sync(force: true) }
                         )
                     } label: {
                         LibraryRow(
