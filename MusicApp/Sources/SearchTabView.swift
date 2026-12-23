@@ -265,6 +265,14 @@ struct SearchTabView: View {
         !albumResults.isEmpty || isLoadingAlbums || albumError != nil
     }
 
+    private var albumOnlyResults: [AlbumSummary] {
+        albumResults.filter { $0.track_count != 1 }
+    }
+
+    private var singleAlbumResults: [AlbumSummary] {
+        albumResults.filter { $0.track_count == 1 }
+    }
+
     private var hasYouTubeSectionContent: Bool {
         !youTubeResults.isEmpty || isLoadingYouTube || youTubeError != nil
     }
@@ -351,17 +359,22 @@ struct SearchTabView: View {
                 .foregroundStyle(.secondary)
                 .listRowBackground(Color.clear)
         } else {
-            ForEach(albumResults) { album in
-                NavigationLink {
-                    AlbumDetailView(
-                        collection: album,
-                        configuration: configuration,
-                        player: player
-                    )
-                } label: {
-                    AlbumSearchRow(album: album)
+            ForEach(albumOnlyResults) { album in
+                albumLink(album)
+            }
+
+            if !singleAlbumResults.isEmpty {
+                if !albumOnlyResults.isEmpty {
+                    Text("Sencillos")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .textCase(.uppercase)
+                        .padding(.top, 8)
+                        .listRowBackground(Color.clear)
                 }
-                .listRowBackground(Color.clear)
+                ForEach(singleAlbumResults) { album in
+                    albumLink(album)
+                }
             }
 
             if isLoadingMoreAlbums {
@@ -398,6 +411,19 @@ struct SearchTabView: View {
                 .listRowBackground(Color.clear)
             }
         }
+    }
+
+    private func albumLink(_ album: AlbumSummary) -> some View {
+        NavigationLink {
+            AlbumDetailView(
+                collection: album,
+                configuration: configuration,
+                player: player
+            )
+        } label: {
+            AlbumSearchRow(album: album)
+        }
+        .listRowBackground(Color.clear)
     }
 
     private var artistsSection: some View {
@@ -869,10 +895,14 @@ private struct AlbumSearchRow: View {
         if let year = album.year?.trimmingCharacters(in: .whitespacesAndNewlines), !year.isEmpty {
             parts.append(year)
         }
-        if let count = album.track_count, count > 0 {
-            parts.append(count == 1 ? "1 tema" : "\(count) temas")
+        if let count = album.track_count, count > 1 {
+            parts.append("\(count) temas")
         }
         return parts.joined(separator: " · ")
+    }
+
+    private var isSingle: Bool {
+        album.track_count == 1
     }
 
     var body: some View {
@@ -884,11 +914,25 @@ private struct AlbumSearchRow: View {
                     .font(.body.weight(.medium))
                     .foregroundStyle(.white)
                     .lineLimit(2)
-                if !subtitle.isEmpty {
-                    Text(subtitle)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                if isSingle || !subtitle.isEmpty {
+                    HStack(spacing: 6) {
+                        if isSingle {
+                            Text("Sencillo")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(Color.appAccent)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(
+                                    Capsule().fill(Color.appAccent.opacity(0.16))
+                                )
+                        }
+                        if !subtitle.isEmpty {
+                            Text(subtitle)
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                    }
                 }
             }
 
