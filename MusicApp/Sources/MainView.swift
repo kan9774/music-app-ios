@@ -120,6 +120,7 @@ struct MainView: View {
         }
         .task {
             DownloadsManager.shared.configure(configuration)
+            player.restorePersistedQueue(configuration: configuration)
             if session.serverInfo == nil {
                 await session.refreshServerInfo()
             }
@@ -131,6 +132,9 @@ struct MainView: View {
             await sync.sync()
         }
         .onChange(of: scenePhase) { newPhase in
+            if newPhase == .background || newPhase == .inactive {
+                player.persistPlaybackState()
+            }
             if newPhase == .active {
                 Task {
                     if session.serverInfo == nil {
