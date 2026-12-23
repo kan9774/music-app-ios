@@ -8,6 +8,7 @@ struct PlayerView: View {
     @State private var artworkColor: Color?
     @State private var showQueue = false
     @State private var showLyrics = false
+    @ObservedObject private var taste = TasteStore.shared
     @StateObject private var lyrics: LyricsLoader
 
     init(player: AudioPlayerModel, configuration: ServerConfiguration) {
@@ -60,6 +61,7 @@ struct PlayerView: View {
                                         .lineLimit(1)
                                 }
                                 Spacer(minLength: 8)
+                                LikeButton(track: track, iconSize: 24, width: 40, height: 44)
                                 TrackDownloadButton(track: track)
                                     .padding(.top, 4)
                             }
@@ -185,6 +187,14 @@ struct PlayerView: View {
                     Label("Ver cola", systemImage: "list.bullet")
                 }
                 if let track = player.currentTrack {
+                    Button {
+                        taste.toggleLike(track)
+                    } label: {
+                        Label(
+                            taste.isLiked(track.id) ? "Quitar de Me gusta" : "Me gusta",
+                            systemImage: taste.isLiked(track.id) ? "heart.fill" : "heart"
+                        )
+                    }
                     Divider()
                     TrackDownloadMenuItems(track: track)
                 }
@@ -561,6 +571,8 @@ struct MiniPlayerBar: View {
                 .buttonStyle(.plain)
 
                 Spacer(minLength: 4)
+
+                LikeButton(track: track, iconSize: 20, width: 36, height: 36)
 
                 Button {
                     player.togglePlayPause()

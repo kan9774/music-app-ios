@@ -1133,6 +1133,7 @@ private struct AlbumTrackRow: View {
     let onPlayNext: (() -> Void)?
     let onAddToQueue: (() -> Void)?
 
+    @ObservedObject private var taste = TasteStore.shared
     @State private var showAddToList = false
 
     var body: some View {
@@ -1178,6 +1179,15 @@ private struct AlbumTrackRow: View {
 
             if let menuTrack = menuTrack {
                 Menu {
+                    Button {
+                        taste.toggleLike(menuTrack)
+                    } label: {
+                        Label(
+                            taste.isLiked(menuTrack.id) ? "Quitar de Me gusta" : "Me gusta",
+                            systemImage: taste.isLiked(menuTrack.id) ? "heart.fill" : "heart"
+                        )
+                    }
+                    Divider()
                     if let onPlayNext = onPlayNext {
                         Button(action: onPlayNext) {
                             Label("Reproducir a continuación", systemImage: "arrow.right.circle")

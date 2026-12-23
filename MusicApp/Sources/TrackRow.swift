@@ -10,6 +10,7 @@ struct TrackRow: View {
     @ObservedObject private var downloads = DownloadsManager.shared
     @ObservedObject private var youTubeDownloads = YouTubeDownloadsManager.shared
     @ObservedObject private var network = NetworkMonitor.shared
+    @ObservedObject private var taste = TasteStore.shared
     @State private var showAddToList = false
 
     init(
@@ -74,6 +75,17 @@ struct TrackRow: View {
             downloadButton
 
             Menu {
+                Button {
+                    taste.toggleLike(track)
+                } label: {
+                    Label(
+                        taste.isLiked(track.id) ? "Quitar de Me gusta" : "Me gusta",
+                        systemImage: taste.isLiked(track.id) ? "heart.fill" : "heart"
+                    )
+                }
+
+                Divider()
+
                 Button {
                     player.playNext(track, configuration: configuration)
                 } label: {
