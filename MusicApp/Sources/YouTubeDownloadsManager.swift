@@ -21,6 +21,8 @@ struct YouTubeRequest: Codable, Identifiable, Equatable {
     var trackID: String?
     var errorMessage: String?
     var createdAt: Date
+    var albumCollectionID: Int? = nil
+    var albumTrackID: Int? = nil
 
     var id: String { videoID }
 
@@ -62,6 +64,8 @@ final class YouTubeDownloadsManager: ObservableObject {
 
     private var configuration: ServerConfiguration?
     private var youtubeEnabled = false
+    private var albumsEnabled = false
+    private var queueEnabled: Bool { youtubeEnabled || albumsEnabled }
     private var pollTimer: Timer?
     private var refreshInFlight = false
     private var enqueueInFlight: Set<String> = []
@@ -81,10 +85,11 @@ final class YouTubeDownloadsManager: ObservableObject {
 
     // MARK: - Configuración
 
-    func configure(_ configuration: ServerConfiguration, youtubeEnabled: Bool) {
+    func configure(_ configuration: ServerConfiguration, youtubeEnabled: Bool, albumsEnabled: Bool = false) {
         self.configuration = configuration
         self.youtubeEnabled = youtubeEnabled
-        if youtubeEnabled {
+        self.albumsEnabled = albumsEnabled
+        if queueEnabled {
             resumePendingWork()
         } else {
             stopPolling()
@@ -94,7 +99,17 @@ final class YouTubeDownloadsManager: ObservableObject {
     func setYouTubeEnabled(_ enabled: Bool) {
         guard youtubeEnabled != enabled else { return }
         youtubeEnabled = enabled
-        if enabled {
+        if queueEnabled {
+            resumePendingWork()
+        } else {
+            stopPolling()
+        }
+    }
+
+    func setAlbumsEnabled(_ enabled: Bool) {
+        guard albumsEnabled != enabled else { return }
+        albumsEnabled = enabled
+        if queueEnabled {
             resumePendingWork()
         } else {
             stopPolling()
@@ -102,8 +117,14 @@ final class YouTubeDownloadsManager: ObservableObject {
     }
 
     func resume() {
-        guard youtubeEnabled else { return }
+        guard queueEnabled else { return }
         resumePendingWork()
+    }
+
+    func notifyLibraryChanged() {
+        DispatchQueue.main.async { [weak self] in
+            self?.syncRequestToken += 1
+        }
     }
 
     func request(for videoID: String) -> YouTubeRequest? {
@@ -149,7 +170,9 @@ final class YouTubeDownloadsManager: ObservableObject {
             phase: .queued,
             trackID: nil,
             errorMessage: nil,
-            createdAt: Date()
+            createdAt: Date(),
+            albumCollectionID: nil,
+            albumTrackID: nil
         )
         requests[item.video_id] = request
         persistRequests()
@@ -157,8 +180,62 @@ final class YouTubeDownloadsManager: ObservableObject {
         sendEnqueue(videoID: item.video_id)
     }
 
+    /// Registra un tema de álbum que la PC ya encoló con
+    /// `POST /api/v1/albums/{collection_id}/downloads`. A partir de acá sigue
+    /// el mismo sondeo de la cola y el pasaje automático al iPhone que un
+    /// pedido de YouTube.
+    func registerAlbumQueued(
+        videoID: String,
+        title: String,
+        channel: String?,
+        thumbnailURL: String?,
+        durationSeconds: Double?,
+        collectionID: Int,
+        trackID: Int,
+        libraryTrackID: String? = nil
+    ) {
+        guard queueEnabled, configuration != nil else { return }
+        if DownloadsManager.shared.isDownloaded(videoID)
+            || (libraryTrackID.map { DownloadsManager.shared.isDownloaded($0) } ?? false) {
+            return
+        }
+
+        if var existing = requests[videoID] {
+            existing.albumCollectionID = collectionID
+            existing.albumTrackID = trackID
+            if existing.trackID == nil {
+                existing.trackID = libraryTrackID
+            }
+            if existing.phase == .error {
+                existing.phase = .queued
+                existing.errorMessage = nil
+            }
+            requests[videoID] = existing
+        } else {
+            let cleanTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+            let cleanChannel = channel?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let request = YouTubeRequest(
+                videoID: videoID,
+                title: cleanTitle.isEmpty ? videoID : cleanTitle,
+                channel: (cleanChannel?.isEmpty ?? true) ? nil : cleanChannel,
+                thumbnailURL: thumbnailURL,
+                durationSeconds: durationSeconds,
+                phase: .queued,
+                trackID: libraryTrackID,
+                errorMessage: nil,
+                createdAt: Date(),
+                albumCollectionID: collectionID,
+                albumTrackID: trackID
+            )
+            requests[videoID] = request
+        }
+        persistRequests()
+        schedulePollingIfNeeded()
+        refreshDownloads()
+    }
+
     func retry(videoID: String) {
-        guard let request = requests[videoID], youtubeEnabled, let configuration = configuration else {
+        guard let request = requests[videoID], queueEnabled, let configuration = configuration else {
             return
         }
 
@@ -175,6 +252,17 @@ final class YouTubeDownloadsManager: ObservableObject {
         schedulePollingIfNeeded()
 
         let client = APIClient(configuration: configuration)
+        if request.albumCollectionID != nil, request.albumTrackID != nil {
+            Task { [weak self] in
+                _ = try? await client.deleteDownloadJob(videoID: videoID)
+                await MainActor.run {
+                    guard let self = self, let retryRequest = self.requests[videoID] else { return }
+                    self.sendAlbumRetry(retryRequest)
+                }
+            }
+            return
+        }
+
         Task { [weak self] in
             _ = try? await client.deleteDownloadJob(videoID: videoID)
             await MainActor.run {
@@ -217,7 +305,7 @@ final class YouTubeDownloadsManager: ObservableObject {
     }
 
     private func cancelServerJob(videoID: String) {
-        guard youtubeEnabled, let configuration = configuration else { return }
+        guard queueEnabled, let configuration = configuration else { return }
         let client = APIClient(configuration: configuration)
         Task {
             _ = try? await client.deleteDownloadJob(videoID: videoID)
@@ -227,7 +315,7 @@ final class YouTubeDownloadsManager: ObservableObject {
     // MARK: - Encolar en la PC
 
     private func sendEnqueue(videoID: String) {
-        guard youtubeEnabled, let configuration = configuration else { return }
+        guard queueEnabled, let configuration = configuration else { return }
         guard !enqueueInFlight.contains(videoID) else { return }
         enqueueInFlight.insert(videoID)
         let client = APIClient(configuration: configuration)
@@ -278,6 +366,66 @@ final class YouTubeDownloadsManager: ObservableObject {
         }
     }
 
+    private func sendAlbumRetry(_ request: YouTubeRequest) {
+        guard queueEnabled, let configuration = configuration,
+              let collectionID = request.albumCollectionID,
+              let trackID = request.albumTrackID else {
+            return
+        }
+        let videoID = request.videoID
+        let client = APIClient(configuration: configuration)
+
+        Task { [weak self] in
+            do {
+                let response = try await client.downloadAlbumSelection(
+                    collectionID: collectionID,
+                    tracks: [(trackID: trackID, videoID: videoID)]
+                )
+                await MainActor.run {
+                    guard let self = self, var current = self.requests[videoID] else { return }
+                    let status = response.results.first { $0.track_id == trackID }?.status ?? ""
+                    switch status {
+                    case "queued", "already_queued":
+                        if current.phase != .downloading {
+                            current.phase = .queued
+                        }
+                        current.errorMessage = nil
+                    case "already_in_library":
+                        current.phase = .awaitingDevice
+                        current.errorMessage = nil
+                        self.syncRequestToken += 1
+                    case "pending":
+                        current.phase = .queued
+                        current.errorMessage = "La PC todavía está buscando este tema."
+                    case "needs_review":
+                        current.phase = .error
+                        current.errorMessage = "Elegí una fuente para este tema."
+                    case "no_candidate":
+                        current.phase = .error
+                        current.errorMessage = "No se encontró una fuente para este tema."
+                    default:
+                        current.phase = .error
+                        current.errorMessage = "No se pudo encolar la descarga en la PC."
+                    }
+                    self.requests[videoID] = current
+                    self.persistRequests()
+                    self.resumeAwaitingDeviceTransfers()
+                    self.schedulePollingIfNeeded()
+                }
+            } catch {
+                let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+                await MainActor.run {
+                    guard let self = self, var current = self.requests[videoID] else { return }
+                    current.phase = .error
+                    current.errorMessage = message
+                    self.requests[videoID] = current
+                    self.persistRequests()
+                    self.schedulePollingIfNeeded()
+                }
+            }
+        }
+    }
+
     // MARK: - Sondeo de la cola
 
     private func hasActiveRequests() -> Bool {
@@ -287,7 +435,7 @@ final class YouTubeDownloadsManager: ObservableObject {
     private func schedulePollingIfNeeded() {
         DispatchQueue.main.async { [weak self] in
             guard let self = self else { return }
-            if self.youtubeEnabled && self.hasActiveRequests() {
+            if self.queueEnabled && self.hasActiveRequests() {
                 if self.pollTimer == nil {
                     self.pollTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
                         guard let self = self else { return }
@@ -307,12 +455,12 @@ final class YouTubeDownloadsManager: ObservableObject {
     }
 
     private func networkDidChange() {
-        guard youtubeEnabled, NetworkMonitor.shared.isConnected else { return }
+        guard queueEnabled, NetworkMonitor.shared.isConnected else { return }
         resumePendingWork()
     }
 
     private func resumePendingWork() {
-        guard youtubeEnabled, configuration != nil else { return }
+        guard queueEnabled, configuration != nil else { return }
         removeCompletedRequests()
         resumeAwaitingDeviceTransfers()
         schedulePollingIfNeeded()
@@ -430,7 +578,7 @@ final class YouTubeDownloadsManager: ObservableObject {
     }
 
     private func refreshDownloads() {
-        guard !refreshInFlight, youtubeEnabled, NetworkMonitor.shared.isConnected,
+        guard !refreshInFlight, queueEnabled, NetworkMonitor.shared.isConnected,
               let configuration = configuration, !requests.isEmpty else {
             return
         }
@@ -577,7 +725,13 @@ final class YouTubeDownloadsManager: ObservableObject {
         }
         resumeAwaitingDeviceTransfers()
         for id in reenqueue {
-            sendEnqueue(videoID: id)
+            if let request = requests[id],
+               request.albumCollectionID != nil,
+               request.albumTrackID != nil {
+                sendAlbumRetry(request)
+            } else {
+                sendEnqueue(videoID: id)
+            }
         }
         schedulePollingIfNeeded()
     }
