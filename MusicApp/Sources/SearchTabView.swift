@@ -16,6 +16,7 @@ struct SearchTabView: View {
     @Binding var query: String
     let youTubeEnabled: Bool
     let albumsEnabled: Bool
+    let exploreEnabled: Bool
     let onOpenPlayer: () -> Void
     let onOpenSettings: () -> Void
 
@@ -23,6 +24,7 @@ struct SearchTabView: View {
     @ObservedObject private var downloads = DownloadsManager.shared
     @ObservedObject private var youTubeDownloads = YouTubeDownloadsManager.shared
     @ObservedObject private var network = NetworkMonitor.shared
+    @StateObject private var explorePreview = ExplorePreviewPlayer()
 
     @State private var filter: SearchFilter = .all
 
@@ -50,6 +52,7 @@ struct SearchTabView: View {
         query: Binding<String>,
         youTubeEnabled: Bool,
         albumsEnabled: Bool,
+        exploreEnabled: Bool,
         onOpenPlayer: @escaping () -> Void,
         onOpenSettings: @escaping () -> Void
     ) {
@@ -58,6 +61,7 @@ struct SearchTabView: View {
         _query = query
         self.youTubeEnabled = youTubeEnabled
         self.albumsEnabled = albumsEnabled
+        self.exploreEnabled = exploreEnabled
         self.onOpenPlayer = onOpenPlayer
         self.onOpenSettings = onOpenSettings
     }
@@ -110,7 +114,9 @@ struct SearchTabView: View {
                 AppBackground()
                 VStack(spacing: 0) {
                     TopSearchBar(text: $query, placeholder: "¿Qué querés escuchar?")
-                    filterChips
+                    if !trimmedQuery.isEmpty || !exploreEnabled {
+                        filterChips
+                    }
                     content
                 }
             }
@@ -138,6 +144,19 @@ struct SearchTabView: View {
             if !enabled && filter == .albums {
                 filter = .all
             }
+        }
+        .onChange(of: exploreEnabled) { enabled in
+            if !enabled {
+                explorePreview.stop()
+            }
+        }
+        .onChange(of: player.state) { state in
+            if case .playing = state {
+                explorePreview.stop()
+            }
+        }
+        .onDisappear {
+            explorePreview.stop()
         }
     }
 
@@ -169,25 +188,33 @@ struct SearchTabView: View {
     @ViewBuilder
     private var content: some View {
         if trimmedQuery.isEmpty {
-            VStack(spacing: 10) {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: 34, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                Text("Buscá canciones, álbumes, artistas o playlists.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 32)
-                if youTubeEnabled || albumsEnabled {
-                    Text("Primero buscamos en tu biblioteca y en la PC, y también podés encontrar música para descargar.")
-                        .font(.footnote)
+            if exploreEnabled {
+                ExploreHomeView(
+                    configuration: configuration,
+                    player: player,
+                    preview: explorePreview
+                )
+            } else {
+                VStack(spacing: 10) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 34, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                    Text("Buscá canciones, álbumes, artistas o playlists.")
+                        .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 32)
+                    if youTubeEnabled || albumsEnabled {
+                        Text("Primero buscamos en tu biblioteca y en la PC, y también podés encontrar música para descargar.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 32)
+                    }
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding()
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .padding()
         } else {
             searchList
         }
