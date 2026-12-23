@@ -109,22 +109,6 @@ struct AlbumDetailView: View {
                     .foregroundStyle(.orange)
             }
 
-            if !tracks.isEmpty && !isAlbumInLibrary {
-                Button {
-                    downloadMissing()
-                } label: {
-                    HStack(spacing: 8) {
-                        if isEnqueueing {
-                            ProgressView()
-                                .tint(.black)
-                        }
-                        Text("Descargar los que faltan")
-                    }
-                }
-                .buttonStyle(CompactButtonStyle())
-                .disabled(isEnqueueing || !network.isConnected)
-            }
-
             if let downloadFeedback = downloadFeedback {
                 Text(downloadFeedback)
                     .font(.footnote)
@@ -206,15 +190,6 @@ struct AlbumDetailView: View {
 
     @ViewBuilder
     private var albumMenuItems: some View {
-        if !isAlbumInLibrary {
-            Button {
-                downloadMissing()
-            } label: {
-                Label("Descargar los que faltan", systemImage: "arrow.down.circle")
-            }
-            .disabled(isEnqueueing || !network.isConnected)
-        }
-
         if !playableTracks.isEmpty {
             Button {
                 downloadAllToPhone()
@@ -470,10 +445,11 @@ struct AlbumDetailView: View {
     // MARK: - Acciones de descarga
 
     private func handleHeaderDownload() {
+        // Baja el álbum completo: lo que ya está en la PC pasa al iPhone y lo
+        // que todavía falta se encola en la PC (que después lo pasa solo).
+        downloadAllToPhone()
         if !isAlbumInLibrary {
             downloadMissing()
-        } else {
-            downloadAllToPhone()
         }
     }
 
