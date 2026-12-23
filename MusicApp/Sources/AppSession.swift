@@ -28,11 +28,31 @@ final class AppSession: ObservableObject {
            let token = KeychainStore.loadToken(),
            let url = try? APIClient.normalizeAddress(address) {
             configuration = ServerConfiguration(baseURL: url, token: token)
+            Task { [weak self] in
+                await self?.refreshServerInfo()
+            }
         }
     }
 
     var hasConnection: Bool {
         configuration != nil
+    }
+
+    var youTubeEnabled: Bool {
+        serverInfo?.capabilities?.youtube == true
+    }
+
+    func refreshServerInfo() async {
+        guard let configuration = configuration else { return }
+        do {
+            let info = try await APIClient(configuration: configuration).fetchServerInfo()
+            await MainActor.run {
+                guard self.configuration == configuration else { return }
+                self.serverInfo = info
+            }
+        } catch {
+            // Se conserva la última información conocida; la UI degrada sin YouTube.
+        }
     }
 
     var savedAddress: String {

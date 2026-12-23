@@ -14,6 +14,8 @@ struct MainView: View {
     @State private var showCreateFlow = false
     @State private var pendingCreatedList: UserList?
     @State private var createdList: UserList?
+    @State private var searchQuery = ""
+    @ObservedObject private var youTubeDownloads = YouTubeDownloadsManager.shared
 
     init(configuration: ServerConfiguration, session: AppSession) {
         self.configuration = configuration
@@ -58,6 +60,8 @@ struct MainView: View {
             SearchTabView(
                 configuration: configuration,
                 player: player,
+                query: $searchQuery,
+                youTubeEnabled: session.youTubeEnabled,
                 onOpenPlayer: { showPlayer = true },
                 onOpenSettings: { showSettings = true }
             )
@@ -115,17 +119,39 @@ struct MainView: View {
         }
         .task {
             DownloadsManager.shared.configure(configuration)
+            if session.serverInfo == nil {
+                await session.refreshServerInfo()
+            }
+            YouTubeDownloadsManager.shared.configure(configuration, youtubeEnabled: session.youTubeEnabled)
             await sync.sync()
         }
         .onChange(of: scenePhase) { newPhase in
             if newPhase == .active {
-                Task { await sync.sync() }
+                Task {
+                    if session.serverInfo == nil {
+                        await session.refreshServerInfo()
+                    }
+                    YouTubeDownloadsManager.shared.configure(configuration, youtubeEnabled: session.youTubeEnabled)
+                    await sync.sync()
+                }
             }
         }
         .onChange(of: network.isConnected) { connected in
             if connected {
-                Task { await sync.sync() }
+                Task {
+                    if session.serverInfo == nil {
+                        await session.refreshServerInfo()
+                    }
+                    YouTubeDownloadsManager.shared.configure(configuration, youtubeEnabled: session.youTubeEnabled)
+                    await sync.sync()
+                }
             }
+        }
+        .onChange(of: session.youTubeEnabled) { enabled in
+            YouTubeDownloadsManager.shared.configure(configuration, youtubeEnabled: enabled)
+        }
+        .onChange(of: youTubeDownloads.syncRequestToken) { _ in
+            Task { await sync.sync(force: true) }
         }
     }
 }
@@ -146,11 +172,21 @@ struct TabPlayerInset: ViewModifier {
     @ObservedObject var player: AudioPlayerModel
     let configuration: ServerConfiguration
     let onOpenPlayer: () -> Void
+    let searchText: Binding<String>?
+    let searchPlaceholder: String
+    @State private var isSearchFocused = false
 
     func body(content: Content) -> some View {
         content.safeAreaInset(edge: .bottom, spacing: 0) {
-            if player.currentTrack != nil {
-                MiniPlayerBar(player: player, configuration: configuration, onOpen: onOpenPlayer)
+            VStack(spacing: 0) {
+                if player.currentTrack != nil && !isSearchFocused {
+                    MiniPlayerBar(player: player, configuration: configuration, onOpen: onOpenPlayer)
+                }
+                if let searchText = searchText {
+                    BottomSearchBar(text: searchText, placeholder: searchPlaceholder) { focused in
+                        isSearchFocused = focused
+                    }
+                }
             }
         }
     }
@@ -160,8 +196,18 @@ extension View {
     func tabPlayerInset(
         player: AudioPlayerModel,
         configuration: ServerConfiguration,
-        onOpenPlayer: @escaping () -> Void
+        onOpenPlayer: @escaping () -> Void,
+        searchText: Binding<String>? = nil,
+        searchPlaceholder: String = "Buscar canciones"
     ) -> some View {
-        modifier(TabPlayerInset(player: player, configuration: configuration, onOpenPlayer: onOpenPlayer))
+        modifier(
+            TabPlayerInset(
+                player: player,
+                configuration: configuration,
+                onOpenPlayer: onOpenPlayer,
+                searchText: searchText,
+                searchPlaceholder: searchPlaceholder
+            )
+        )
     }
 }

@@ -8,6 +8,7 @@ final class CoverCache {
 
     private let memory = NSCache<NSString, UIImage>()
     private let colorMemory = NSCache<NSString, UIColor>()
+    private let identityMemory = NSCache<NSString, NSString>()
     private let directory: URL
     private let session: URLSession
     private let ioQueue = DispatchQueue(label: "com.kan9774.musicappios.cover-cache-io")
@@ -27,6 +28,7 @@ final class CoverCache {
         memory.countLimit = 200
         memory.totalCostLimit = 64 * 1024 * 1024
         colorMemory.countLimit = 400
+        identityMemory.countLimit = 400
     }
 
     private func cacheKey(track: Track, size: Int) -> String {
@@ -84,6 +86,61 @@ final class CoverCache {
         } catch {
             return nil
         }
+    }
+
+    /// Devuelve la imagen y una huella visual estable de la portada para poder
+    /// detectar portadas repetidas entre temas (por ejemplo, de un mismo álbum).
+    func imageAndIdentity(
+        for track: Track,
+        size: Int,
+        configuration: ServerConfiguration
+    ) async -> (image: UIImage, identity: String)? {
+        if track.has_cover == false {
+            return nil
+        }
+        let key = cacheKey(track: track, size: size)
+        guard let image = await image(for: track, size: size, configuration: configuration) else {
+            return nil
+        }
+        if let cached = identityMemory.object(forKey: key as NSString) {
+            return (image, cached as String)
+        }
+        let identity = Self.fingerprint(of: image)
+        identityMemory.setObject(identity as NSString, forKey: key as NSString)
+        return (image, identity)
+    }
+
+    private static func fingerprint(of image: UIImage) -> String {
+        guard let cgImage = image.cgImage else {
+            return hexDigest(image.pngData() ?? Data())
+        }
+        let side = 16
+        var pixels = [UInt8](repeating: 0, count: side * side * 4)
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        let bitmapInfo = CGImageAlphaInfo.premultipliedLast.rawValue
+        pixels.withUnsafeMutableBytes { raw in
+            guard let base = raw.baseAddress,
+                  let context = CGContext(
+                      data: base,
+                      width: side,
+                      height: side,
+                      bitsPerComponent: 8,
+                      bytesPerRow: side * 4,
+                      space: colorSpace,
+                      bitmapInfo: bitmapInfo
+                  ) else {
+                return
+            }
+            context.interpolationQuality = .medium
+            context.draw(cgImage, in: CGRect(x: 0, y: 0, width: side, height: side))
+        }
+        return hexDigest(Data(pixels))
+    }
+
+    private static func hexDigest(_ data: Data) -> String {
+        SHA256.hash(data: data)
+            .map { String(format: "%02x", $0) }
+            .joined()
     }
 
     func averageColor(for track: Track, size: Int = 300, configuration: ServerConfiguration) async -> Color? {

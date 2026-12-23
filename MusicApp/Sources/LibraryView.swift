@@ -1,6 +1,7 @@
 import SwiftUI
 
 enum LibrarySection: String, CaseIterable, Identifiable {
+    case music = "Música"
     case playlists = "Playlists"
     case albums = "Álbumes"
     case artists = "Artistas"
@@ -17,7 +18,7 @@ struct LibraryTabView: View {
     let onOpenSettings: () -> Void
     @ObservedObject private var catalog = LocalCatalog.shared
     @ObservedObject private var downloads = DownloadsManager.shared
-    @State private var section: LibrarySection = .playlists
+    @State private var section: LibrarySection = .music
 
     private var albums: [CatalogCollection] {
         CatalogGrouping.albums(from: catalog.tracks)
@@ -94,6 +95,8 @@ struct LibraryTabView: View {
     @ViewBuilder
     private var content: some View {
         switch section {
+        case .music:
+            musicContent
         case .playlists:
             playlistsContent
         case .albums:
@@ -102,6 +105,38 @@ struct LibraryTabView: View {
             artistsContent
         case .downloaded:
             downloadedContent
+        }
+    }
+
+    @ViewBuilder
+    private var musicContent: some View {
+        if catalog.tracks.isEmpty {
+            emptyState(message: "Todavía no hay temas en tu biblioteca.")
+        } else {
+            List {
+                ForEach(Array(catalog.tracks.enumerated()), id: \.element.id) { index, track in
+                    TrackRow(track: track, configuration: configuration) {
+                        player.play(
+                            tracks: catalog.tracks,
+                            startAt: index,
+                            configuration: configuration,
+                            title: "Música"
+                        )
+                    }
+                    .listRowBackground(Color.clear)
+                }
+
+                Text("\(catalog.tracks.count) \(catalog.tracks.count == 1 ? "tema" : "temas")")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity)
+                    .listRowBackground(Color.clear)
+            }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .refreshable {
+                await sync.sync(force: true)
+            }
         }
     }
 
@@ -119,9 +154,9 @@ struct LibraryTabView: View {
                             player: player
                         )
                     } label: {
-                        LibraryRow(
-                            track: catalog.tracks(inList: userList.id).first,
-                            title: userList.name,
+                        PlaylistLibraryRow(
+                            userList: userList,
+                            tracks: catalog.tracks(inList: userList.id),
                             subtitle: trackCountText(userList.track_count),
                             configuration: configuration
                         )
@@ -268,6 +303,39 @@ struct LibraryTabView: View {
     }
 }
 
+struct PlaylistLibraryRow: View {
+    let userList: UserList
+    let tracks: [Track]
+    let subtitle: String
+    let configuration: ServerConfiguration
+
+    var body: some View {
+        HStack(spacing: 12) {
+            PlaylistCoverView(
+                tracks: tracks,
+                configuration: configuration,
+                displaySize: 56,
+                cornerRadius: 6
+            )
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(userList.name)
+                    .font(.body.weight(.medium))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                Text(subtitle)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+
+            Spacer(minLength: 8)
+        }
+        .padding(.vertical, 4)
+        .contentShape(Rectangle())
+    }
+}
+
 struct LibraryRow: View {
     let track: Track?
     let title: String
@@ -312,77 +380,5 @@ struct LibraryRow: View {
         }
         .padding(.vertical, 4)
         .contentShape(Rectangle())
-    }
-}
-
-struct SearchTabView: View {
-    let configuration: ServerConfiguration
-    @ObservedObject var player: AudioPlayerModel
-    let onOpenPlayer: () -> Void
-    let onOpenSettings: () -> Void
-    @ObservedObject private var catalog = LocalCatalog.shared
-    @State private var query = ""
-
-    init(
-        configuration: ServerConfiguration,
-        player: AudioPlayerModel,
-        onOpenPlayer: @escaping () -> Void,
-        onOpenSettings: @escaping () -> Void
-    ) {
-        self.configuration = configuration
-        self.player = player
-        self.onOpenPlayer = onOpenPlayer
-        self.onOpenSettings = onOpenSettings
-    }
-
-    private var results: [Track] {
-        catalog.searchTracks(query)
-    }
-
-    var body: some View {
-        NavigationView {
-            ZStack {
-                AppBackground()
-                content
-            }
-            .navigationTitle("Buscar")
-            .searchable(text: $query, prompt: "Título, artista…")
-            .toolbarBackground(Color.appBackground, for: .navigationBar)
-            .toolbarBackground(.visible, for: .navigationBar)
-            .toolbarColorScheme(.dark, for: .navigationBar)
-            .toolbar {
-                TabSettingsButton(action: onOpenSettings)
-            }
-        }
-        .navigationViewStyle(.stack)
-        .tabPlayerInset(player: player, configuration: configuration, onOpenPlayer: onOpenPlayer)
-    }
-
-    @ViewBuilder
-    private var content: some View {
-        if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            Text("Buscá por título o artista en tu biblioteca.")
-                .foregroundStyle(.secondary)
-                .padding()
-        } else if results.isEmpty {
-            Text("No se encontraron temas.")
-                .foregroundStyle(.secondary)
-        } else {
-            List {
-                ForEach(Array(results.enumerated()), id: \.element.id) { index, track in
-                    TrackRow(track: track, configuration: configuration) {
-                        player.play(
-                            tracks: results,
-                            startAt: index,
-                            configuration: configuration,
-                            title: "Buscar"
-                        )
-                    }
-                    .listRowBackground(Color.clear)
-                }
-            }
-            .listStyle(.plain)
-            .scrollContentBackground(.hidden)
-        }
     }
 }

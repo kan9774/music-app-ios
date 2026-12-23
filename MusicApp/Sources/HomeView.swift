@@ -221,6 +221,7 @@ struct ListenNowRow: View {
     let onTap: () -> Void
     let onRemove: (() -> Void)?
     @ObservedObject private var downloads = DownloadsManager.shared
+    @ObservedObject private var youTubeDownloads = YouTubeDownloadsManager.shared
     @ObservedObject private var network = NetworkMonitor.shared
     @State private var showAddToList = false
 
@@ -228,8 +229,12 @@ struct ListenNowRow: View {
         downloads.isDownloaded(track.id) || network.isConnected
     }
 
+    private var downloadStatus: TrackDownloadStatus {
+        DownloadStatusResolver.status(for: track)
+    }
+
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 8) {
             Button(action: onTap) {
                 HStack(spacing: 12) {
                     CoverImage(track: track, pixelSize: 96, displaySize: 48, configuration: configuration)
@@ -245,18 +250,16 @@ struct ListenNowRow: View {
                             .lineLimit(1)
                     }
                     Spacer(minLength: 8)
-                    if downloads.isDownloaded(track.id) {
-                        Image(systemName: "checkmark.circle.fill")
-                            .font(.subheadline)
-                            .foregroundStyle(Color.appAccent)
-                            .accessibilityLabel("Descargado")
-                    }
                 }
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .disabled(!canPlay)
             .opacity(canPlay ? 1 : 0.45)
+
+            DownloadStatusControl(status: downloadStatus, showLabel: false) {
+                DownloadStatusAction.perform(for: track, status: downloadStatus)
+            }
 
             Menu {
                 Button {
@@ -348,10 +351,8 @@ struct HomeListCard: View {
     @ObservedObject var player: AudioPlayerModel
     @ObservedObject private var catalog = LocalCatalog.shared
 
-    private let cardSize: CGFloat = 150
-
-    private var coverTrack: Track? {
-        catalog.tracks(inList: userList.id).first
+    private var tracks: [Track] {
+        catalog.tracks(inList: userList.id)
     }
 
     var body: some View {
@@ -362,39 +363,32 @@ struct HomeListCard: View {
                 player: player
             )
         } label: {
-            VStack(alignment: .leading, spacing: 8) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 8)
-                        .fill(Color.white.opacity(0.08))
-                    if let coverTrack = coverTrack {
-                        CoverImage(
-                            track: coverTrack,
-                            pixelSize: 300,
-                            displaySize: cardSize,
-                            configuration: configuration
-                        )
-                        .clipShape(RoundedRectangle(cornerRadius: 8))
-                    } else {
-                        Image(systemName: "music.note")
-                            .font(.system(size: 40, weight: .semibold))
-                            .foregroundStyle(.secondary)
-                    }
+            HStack(spacing: 10) {
+                PlaylistCoverView(
+                    tracks: tracks,
+                    configuration: configuration,
+                    displaySize: 56,
+                    cornerRadius: 6
+                )
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(userList.name)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+
+                    Text("\(userList.track_count) \(userList.track_count == 1 ? "tema" : "temas")")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
                 }
-                .frame(width: cardSize, height: cardSize)
-                .clipShape(RoundedRectangle(cornerRadius: 8))
 
-                Text(userList.name)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.white)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.leading)
-                    .frame(width: cardSize, alignment: .leading)
-
-                Text("\(userList.track_count) \(userList.track_count == 1 ? "tema" : "temas")")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                Spacer(minLength: 0)
             }
+            .frame(width: 220, alignment: .leading)
+            .padding(.vertical, 4)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }

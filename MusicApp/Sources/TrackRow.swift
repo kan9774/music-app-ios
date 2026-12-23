@@ -3,10 +3,24 @@ import SwiftUI
 struct TrackRow: View {
     let track: Track
     let configuration: ServerConfiguration
+    let showDownloadStatusLabel: Bool
     let onTap: () -> Void
     @ObservedObject private var downloads = DownloadsManager.shared
+    @ObservedObject private var youTubeDownloads = YouTubeDownloadsManager.shared
     @ObservedObject private var network = NetworkMonitor.shared
     @State private var showAddToList = false
+
+    init(
+        track: Track,
+        configuration: ServerConfiguration,
+        showDownloadStatusLabel: Bool = true,
+        onTap: @escaping () -> Void
+    ) {
+        self.track = track
+        self.configuration = configuration
+        self.showDownloadStatusLabel = showDownloadStatusLabel
+        self.onTap = onTap
+    }
 
     private var downloaded: Bool {
         downloads.isDownloaded(track.id)
@@ -14,6 +28,10 @@ struct TrackRow: View {
 
     private var canPlay: Bool {
         downloaded || network.isConnected
+    }
+
+    private var downloadStatus: TrackDownloadStatus {
+        DownloadStatusResolver.status(for: track)
     }
 
     var body: some View {
@@ -71,57 +89,9 @@ struct TrackRow: View {
         }
     }
 
-    @ViewBuilder
     private var downloadButton: some View {
-        switch downloads.state(for: track.id) {
-        case .notDownloaded:
-            Button {
-                downloads.startDownload(track: track, manual: true)
-            } label: {
-                Image(systemName: "arrow.down.circle")
-                    .font(.title3)
-                    .foregroundStyle(.white.opacity(0.85))
-                    .frame(width: 32, height: 44)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Descargar")
-        case .downloading(let progress):
-            Button {
-                downloads.cancelDownload(trackID: track.id)
-            } label: {
-                ZStack {
-                    Circle()
-                        .stroke(Color.white.opacity(0.2), lineWidth: 2)
-                    Circle()
-                        .trim(from: 0, to: max(0.02, progress))
-                        .stroke(Color.appAccent, style: StrokeStyle(lineWidth: 2, lineCap: .round))
-                        .rotationEffect(.degrees(-90))
-                    Image(systemName: "stop.fill")
-                        .font(.system(size: 8, weight: .bold))
-                        .foregroundStyle(.white)
-                }
-                .frame(width: 22, height: 22)
-                .frame(width: 32, height: 44)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Cancelar descarga")
-        case .downloaded:
-            Image(systemName: "checkmark.circle.fill")
-                .font(.title3)
-                .foregroundStyle(Color.appAccent)
-                .frame(width: 32, height: 44)
-                .accessibilityLabel("Descargado")
-        case .failed:
-            Button {
-                downloads.startDownload(track: track, manual: true)
-            } label: {
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .font(.title3)
-                    .foregroundStyle(Color.appError)
-                    .frame(width: 32, height: 44)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Reintentar descarga")
+        DownloadStatusControl(status: downloadStatus, showLabel: showDownloadStatusLabel) {
+            DownloadStatusAction.perform(for: track, status: downloadStatus)
         }
     }
 }

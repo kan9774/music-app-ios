@@ -518,8 +518,9 @@ struct AddTracksToPlaylistSheet: View {
                 }
                 .listStyle(.plain)
                 .scrollContentBackground(.hidden)
+                .scrollDismissesKeyboard(.immediately)
 
-                searchBar
+                BottomSearchBar(text: $query)
             }
         }
         .preferredColorScheme(.dark)
@@ -543,36 +544,6 @@ struct AddTracksToPlaylistSheet: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 14)
-    }
-
-    private var searchBar: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass")
-                .foregroundStyle(.secondary)
-            TextField("Buscar canciones", text: $query)
-                .foregroundStyle(.white)
-                .textInputAutocapitalization(.never)
-                .disableAutocorrection(true)
-            if !query.isEmpty {
-                Button {
-                    query = ""
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .foregroundStyle(.secondary)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Limpiar búsqueda")
-            }
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(Color.white.opacity(0.08))
-        )
-        .padding(.horizontal, 16)
-        .padding(.vertical, 8)
-        .background(Color.appBackground)
     }
 
     private func toggle(_ track: Track) {

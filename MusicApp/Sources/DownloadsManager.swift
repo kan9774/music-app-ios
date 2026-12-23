@@ -2,6 +2,7 @@ import Foundation
 
 enum DownloadState: Equatable {
     case notDownloaded
+    case pending
     case downloading(progress: Double)
     case downloaded
     case failed(String)
@@ -68,6 +69,10 @@ final class DownloadsManager: NSObject, ObservableObject {
         downloadsDirectory.appendingPathComponent("Resume", isDirectory: true)
     }
 
+    private static var pendingURL: URL {
+        downloadsDirectory.appendingPathComponent("pending.json")
+    }
+
     private static func directoryName(for trackID: String) -> String {
         Data(trackID.utf8).map { String(format: "%02x", $0) }.joined()
     }
@@ -90,6 +95,7 @@ final class DownloadsManager: NSObject, ObservableObject {
 
         Self.prepareDirectories()
         loadMetadata()
+        loadPending()
 
         let config = URLSessionConfiguration.background(withIdentifier: Self.sessionIdentifier)
         config.sessionSendsLaunchEvents = true
@@ -105,7 +111,7 @@ final class DownloadsManager: NSObject, ObservableObject {
         auxSession = URLSession(configuration: auxConfig)
 
         usedSpaceBytes = Self.calculateUsedSpace()
-        NetworkMonitor.shared.onPathChange = { [weak self] in
+        NetworkMonitor.shared.addPathChangeHandler { [weak self] in
             self?.networkDidChange()
         }
         reattachTasks()
@@ -113,6 +119,7 @@ final class DownloadsManager: NSObject, ObservableObject {
 
     func configure(_ configuration: ServerConfiguration) {
         self.configuration = configuration
+        resumePending()
     }
 
     private static func prepareDirectories() {
@@ -156,6 +163,39 @@ final class DownloadsManager: NSObject, ObservableObject {
             // Se mantiene el estado en memoria aunque falle la escritura.
         }
         usedSpaceBytes = Self.calculateUsedSpace()
+    }
+
+    private func loadPending() {
+        guard let data = try? Data(contentsOf: Self.pendingURL),
+              let decoded = try? JSONDecoder().decode([String: Bool].self, from: data) else {
+            return
+        }
+        pending = decoded
+        for id in decoded.keys where records[id] == nil && tasks[id] == nil {
+            states[id] = .pending
+        }
+    }
+
+    private func savePending() {
+        do {
+            try FileManager.default.createDirectory(at: Self.downloadsDirectory, withIntermediateDirectories: true)
+            let data = try JSONEncoder().encode(pending)
+            try data.write(to: Self.pendingURL, options: .atomic)
+        } catch {
+            // Se mantiene la cola pendiente en memoria aunque falle la escritura.
+        }
+    }
+
+    private func markPending(_ trackID: String, manual: Bool) {
+        pending[trackID] = manual
+        states[trackID] = .pending
+        savePending()
+    }
+
+    private func clearPending(_ trackID: String) {
+        if pending.removeValue(forKey: trackID) != nil {
+            savePending()
+        }
     }
 
     private static func calculateUsedSpace() -> Int64 {
@@ -243,24 +283,21 @@ final class DownloadsManager: NSObject, ObservableObject {
             states[id] = .failed("La conexión no está configurada.")
             return
         }
+
+        let wantsManual = manual || (pending[id] ?? false) || (desiredManual[id] ?? false)
+        desiredManual[id] = wantsManual
+
         guard NetworkMonitor.shared.isConnected else {
-            if manual {
-                states[id] = .failed("Sin conexión a la red.")
-            } else {
-                pending[id] = false
-            }
+            markPending(id, manual: wantsManual)
             return
         }
         if wifiOnly && !NetworkMonitor.shared.isWiFi {
-            if manual {
-                states[id] = .failed("Solo Wi-Fi está activado. Conectate a una red Wi-Fi.")
-            } else {
-                pending[id] = false
-            }
+            markPending(id, manual: wantsManual)
             return
         }
+
         attempts[id] = 0
-        startTask(trackID: id, manual: manual)
+        startTask(trackID: id, manual: wantsManual)
     }
 
     private func startTask(trackID: String, manual: Bool) {
@@ -281,6 +318,7 @@ final class DownloadsManager: NSObject, ObservableObject {
         request.setValue("*/*", forHTTPHeaderField: "Accept")
 
         desiredManual[trackID] = manual
+        clearPending(trackID)
         explicitlyCancelled.remove(trackID)
         serverErrors.removeValue(forKey: trackID)
 
@@ -307,6 +345,7 @@ final class DownloadsManager: NSObject, ObservableObject {
 
     func cancelDownload(trackID: String) {
         pending.removeValue(forKey: trackID)
+        savePending()
         if let task = tasks.removeValue(forKey: trackID) {
             explicitlyCancelled.insert(trackID)
             task.cancel(byProducingResumeData: { [weak self] data in
@@ -335,6 +374,7 @@ final class DownloadsManager: NSObject, ObservableObject {
         serverErrors.removeValue(forKey: trackID)
         deleteFilesAndRecord(trackID)
         states[trackID] = .notDownloaded
+        savePending()
         saveMetadata()
     }
 
@@ -362,6 +402,7 @@ final class DownloadsManager: NSObject, ObservableObject {
         states.removeAll()
         try? FileManager.default.removeItem(at: Self.downloadsDirectory)
         Self.prepareDirectories()
+        savePending()
         saveMetadata()
         usedSpaceBytes = Self.calculateUsedSpace()
     }
@@ -420,8 +461,11 @@ final class DownloadsManager: NSObject, ObservableObject {
                 }
             })
             if records[id] == nil {
-                states[id] = .notDownloaded
+                states[id] = .pending
             }
+        }
+        if !activeIDs.isEmpty {
+            savePending()
         }
     }
 
@@ -429,14 +473,21 @@ final class DownloadsManager: NSObject, ObservableObject {
         guard configuration != nil, NetworkMonitor.shared.isConnected else { return }
         if wifiOnly && !NetworkMonitor.shared.isWiFi { return }
         let ids = Array(pending.keys)
+        guard !ids.isEmpty else { return }
+        var changed = false
         for id in ids {
             guard records[id] == nil, tasks[id] == nil else {
                 pending.removeValue(forKey: id)
+                changed = true
                 continue
             }
             let manual = pending.removeValue(forKey: id) ?? false
+            changed = true
             attempts[id] = 0
             startTask(trackID: id, manual: manual)
+        }
+        if changed {
+            savePending()
         }
     }
 
@@ -654,6 +705,7 @@ extension DownloadsManager: URLSessionDownloadDelegate {
             usedResume.remove(id)
             retriedFresh.remove(id)
             removeResumeData(for: id)
+            savePending()
             saveMetadata()
             fetchAuxiliaryFiles(trackID: id)
         } catch {
@@ -705,6 +757,7 @@ extension DownloadsManager: URLSessionDownloadDelegate {
             }
             tasks.removeValue(forKey: id)
             serverErrors.removeValue(forKey: id)
+            clearPending(id)
             states[id] = .failed("El servidor respondió con error (\(status)).")
             return
         }
@@ -733,8 +786,7 @@ extension DownloadsManager: URLSessionDownloadDelegate {
                 guard let self = self else { return }
                 guard self.records[id] == nil, self.tasks[id] == nil, self.pending[id] == nil else { return }
                 if !NetworkMonitor.shared.isConnected || (self.wifiOnly && !NetworkMonitor.shared.isWiFi) {
-                    self.pending[id] = self.desiredManual[id] ?? false
-                    self.states[id] = .notDownloaded
+                    self.markPending(id, manual: self.desiredManual[id] ?? false)
                     return
                 }
                 self.startTask(trackID: id, manual: self.desiredManual[id] ?? false)
@@ -744,9 +796,9 @@ extension DownloadsManager: URLSessionDownloadDelegate {
 
         tasks.removeValue(forKey: id)
         if wifiOnly && !NetworkMonitor.shared.isWiFi && NetworkMonitor.shared.isConnected {
-            pending[id] = desiredManual[id] ?? false
-            states[id] = .notDownloaded
+            markPending(id, manual: desiredManual[id] ?? false)
         } else {
+            clearPending(id)
             states[id] = .failed(Self.failureMessage(for: error))
         }
     }

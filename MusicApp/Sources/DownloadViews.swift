@@ -3,30 +3,47 @@ import SwiftUI
 struct TrackDownloadMenuItems: View {
     let track: Track
     @ObservedObject private var downloads = DownloadsManager.shared
+    @ObservedObject private var youTubeDownloads = YouTubeDownloadsManager.shared
+
+    private var status: TrackDownloadStatus {
+        DownloadStatusResolver.status(for: track)
+    }
 
     var body: some View {
-        switch downloads.state(for: track.id) {
-        case .notDownloaded:
-            Button {
-                downloads.startDownload(track: track, manual: true)
-            } label: {
-                Label("Descargar", systemImage: "arrow.down.circle")
-            }
-        case .downloading(let progress):
-            Button(role: .destructive) {
-                downloads.cancelDownload(trackID: track.id)
-            } label: {
-                Label("Cancelar descarga (\(Int((progress * 100).rounded()))%)", systemImage: "xmark.circle")
-            }
-        case .downloaded:
+        switch status {
+        case .both:
             Button(role: .destructive) {
                 downloads.deleteDownload(trackID: track.id)
             } label: {
                 Label("Eliminar descarga", systemImage: "trash")
             }
-        case .failed:
+        case .inLibraryOnly, .notInLibrary:
             Button {
-                downloads.startDownload(track: track, manual: true)
+                DownloadStatusAction.perform(for: track, status: status)
+            } label: {
+                Label("En tu biblioteca · Descargar al iPhone", systemImage: "arrow.down.circle")
+            }
+        case .pending:
+            Button {
+                DownloadStatusAction.perform(for: track, status: .pending)
+            } label: {
+                Label("Pendiente · Reintentar", systemImage: "clock")
+            }
+            Button(role: .destructive) {
+                downloads.cancelDownload(trackID: track.id)
+                youTubeDownloads.cancelRequests(forTrackID: track.id)
+            } label: {
+                Label("Quitar de pendientes", systemImage: "xmark.circle")
+            }
+        case .inProgress:
+            Button(role: .destructive) {
+                DownloadStatusAction.perform(for: track, status: status)
+            } label: {
+                Label("Cancelar descarga", systemImage: "xmark.circle")
+            }
+        case .error:
+            Button {
+                DownloadStatusAction.perform(for: track, status: status)
             } label: {
                 Label("Reintentar descarga", systemImage: "arrow.clockwise")
             }
@@ -37,35 +54,48 @@ struct TrackDownloadMenuItems: View {
 struct TrackDownloadButton: View {
     let track: Track
     @ObservedObject private var downloads = DownloadsManager.shared
+    @ObservedObject private var youTubeDownloads = YouTubeDownloadsManager.shared
+
+    private var status: TrackDownloadStatus {
+        DownloadStatusResolver.status(for: track)
+    }
 
     var body: some View {
-        switch downloads.state(for: track.id) {
-        case .notDownloaded:
+        switch status {
+        case .both:
+            Label("Descargado", systemImage: "checkmark.circle.fill")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Color.appAccent)
+        case .notInLibrary, .inLibraryOnly:
             Button {
-                downloads.startDownload(track: track, manual: true)
+                DownloadStatusAction.perform(for: track, status: status)
             } label: {
-                Label("Descargar", systemImage: "arrow.down.circle")
+                Label("En tu biblioteca · Descargar al iPhone", systemImage: "arrow.down.circle")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Color.appAccent)
             }
             .buttonStyle(.plain)
-        case .downloading(let progress):
+        case .pending:
             Button {
-                downloads.cancelDownload(trackID: track.id)
+                DownloadStatusAction.perform(for: track, status: .pending)
             } label: {
-                Label("\(Int((progress * 100).rounded()))%", systemImage: "stop.circle")
+                Label("Pendiente", systemImage: "clock")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.white.opacity(0.8))
-                    .monospacedDigit()
             }
             .buttonStyle(.plain)
-        case .downloaded:
-            Label("Descargado", systemImage: "checkmark.circle.fill")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Color.appAccent)
-        case .failed:
+        case .inProgress:
             Button {
-                downloads.startDownload(track: track, manual: true)
+                DownloadStatusAction.perform(for: track, status: status)
+            } label: {
+                Label("Descargando", systemImage: "stop.circle")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.white.opacity(0.8))
+            }
+            .buttonStyle(.plain)
+        case .error:
+            Button {
+                DownloadStatusAction.perform(for: track, status: status)
             } label: {
                 Label("Reintentar", systemImage: "exclamationmark.triangle.fill")
                     .font(.subheadline.weight(.semibold))

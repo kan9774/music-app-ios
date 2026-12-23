@@ -10,6 +10,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         _ = LocalCatalog.shared
         _ = NetworkMonitor.shared
         _ = DownloadsManager.shared
+        _ = YouTubeDownloadsManager.shared
         return true
     }
 
