@@ -18,6 +18,7 @@ struct YouTubeRequest: Codable, Identifiable, Equatable {
     var thumbnailURL: String?
     var durationSeconds: Double?
     var phase: Phase
+    var progress: Double?
     var trackID: String?
     var errorMessage: String?
     var createdAt: Date
@@ -168,6 +169,7 @@ final class YouTubeDownloadsManager: ObservableObject {
             thumbnailURL: item.thumbnail_url,
             durationSeconds: item.duration_seconds,
             phase: .queued,
+            progress: nil,
             trackID: nil,
             errorMessage: nil,
             createdAt: Date(),
@@ -208,6 +210,7 @@ final class YouTubeDownloadsManager: ObservableObject {
             }
             if existing.phase == .error {
                 existing.phase = .queued
+                existing.progress = nil
                 existing.errorMessage = nil
             }
             requests[videoID] = existing
@@ -221,6 +224,7 @@ final class YouTubeDownloadsManager: ObservableObject {
                 thumbnailURL: thumbnailURL,
                 durationSeconds: durationSeconds,
                 phase: .queued,
+                progress: nil,
                 trackID: libraryTrackID,
                 errorMessage: nil,
                 createdAt: Date(),
@@ -246,6 +250,7 @@ final class YouTubeDownloadsManager: ObservableObject {
 
         var updated = request
         updated.phase = .queued
+        updated.progress = nil
         updated.errorMessage = nil
         requests[videoID] = updated
         persistRequests()
@@ -332,10 +337,12 @@ final class YouTubeDownloadsManager: ObservableObject {
                     case "queued", "already_queued":
                         if request.phase != .downloading {
                             request.phase = .queued
+                            request.progress = nil
                         }
                         request.errorMessage = nil
                     case "already_in_library":
                         request.phase = .awaitingDevice
+                        request.progress = nil
                         if request.trackID == nil {
                             request.trackID = self.matchLocalTrack(title: request.title, channel: request.channel)?.id
                         }
@@ -343,6 +350,7 @@ final class YouTubeDownloadsManager: ObservableObject {
                         self.syncRequestToken += 1
                     default:
                         request.phase = .error
+                        request.progress = nil
                         request.errorMessage = "No se pudo encolar la descarga en la PC."
                     }
                     self.requests[videoID] = request
@@ -357,6 +365,7 @@ final class YouTubeDownloadsManager: ObservableObject {
                     self.enqueueInFlight.remove(videoID)
                     guard var request = self.requests[videoID] else { return }
                     request.phase = .error
+                    request.progress = nil
                     request.errorMessage = message
                     self.requests[videoID] = request
                     self.persistRequests()
@@ -388,23 +397,29 @@ final class YouTubeDownloadsManager: ObservableObject {
                     case "queued", "already_queued":
                         if current.phase != .downloading {
                             current.phase = .queued
+                            current.progress = nil
                         }
                         current.errorMessage = nil
                     case "already_in_library":
                         current.phase = .awaitingDevice
+                        current.progress = nil
                         current.errorMessage = nil
                         self.syncRequestToken += 1
                     case "pending":
                         current.phase = .queued
+                        current.progress = nil
                         current.errorMessage = "La PC todavía está buscando este tema."
                     case "needs_review":
                         current.phase = .error
+                        current.progress = nil
                         current.errorMessage = "Elegí una fuente para este tema."
                     case "no_candidate":
                         current.phase = .error
+                        current.progress = nil
                         current.errorMessage = "No se encontró una fuente para este tema."
                     default:
                         current.phase = .error
+                        current.progress = nil
                         current.errorMessage = "No se pudo encolar la descarga en la PC."
                     }
                     self.requests[videoID] = current
@@ -417,6 +432,7 @@ final class YouTubeDownloadsManager: ObservableObject {
                 await MainActor.run {
                     guard let self = self, var current = self.requests[videoID] else { return }
                     current.phase = .error
+                    current.progress = nil
                     current.errorMessage = message
                     self.requests[videoID] = current
                     self.persistRequests()
@@ -666,20 +682,24 @@ final class YouTubeDownloadsManager: ObservableObject {
                 switch job.state {
                 case "queued":
                     request.phase = .queued
+                    request.progress = nil
                     request.errorMessage = nil
                 case "downloading":
                     request.phase = .downloading
+                    request.progress = job.progress
                     request.errorMessage = nil
                 case "done":
                     let newTrackID = job.track_id ?? request.trackID ?? id
                     request.trackID = newTrackID
                     if request.phase != .awaitingDevice {
                         request.phase = .awaitingDevice
+                        request.progress = nil
                         syncRequestToken += 1
                     }
                     request.errorMessage = nil
                 case "error":
                     request.phase = .error
+                    request.progress = nil
                     let errorText = (job.error ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
                     request.errorMessage = errorText.isEmpty ? "No se pudo descargar en la PC." : errorText
                 case "canceled":
@@ -692,11 +712,12 @@ final class YouTubeDownloadsManager: ObservableObject {
             } else {
                 switch request.phase {
                 case .awaitingDevice:
+                    request.progress = nil
                     if let track = resolveTrack(for: request), request.trackID != track.id {
                         request.trackID = track.id
                     }
                 case .error:
-                    break
+                    request.progress = nil
                 case .queued, .downloading:
                     if let track = fetchedTracks[id]
                         ?? LocalCatalog.shared.track(id: id)

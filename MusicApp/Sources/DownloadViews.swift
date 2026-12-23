@@ -17,11 +17,17 @@ struct TrackDownloadMenuItems: View {
             } label: {
                 Label("Eliminar descarga", systemImage: "trash")
             }
-        case .inLibraryOnly, .notInLibrary:
+        case .inLibraryOnly:
             Button {
                 DownloadStatusAction.perform(for: track, status: status)
             } label: {
-                Label("En tu biblioteca · Descargar al iPhone", systemImage: "arrow.down.circle")
+                Label("En la PC · Pasar al iPhone", systemImage: "arrow.triangle.2.circlepath")
+            }
+        case .notInLibrary:
+            Button {
+                DownloadStatusAction.perform(for: track, status: status)
+            } label: {
+                Label("Descargar de YouTube", systemImage: "arrow.down.circle")
             }
         case .pending:
             Button {
@@ -66,11 +72,20 @@ struct TrackDownloadButton: View {
             Label("Descargado", systemImage: "checkmark.circle.fill")
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(Color.appAccent)
-        case .notInLibrary, .inLibraryOnly:
+        case .inLibraryOnly:
             Button {
                 DownloadStatusAction.perform(for: track, status: status)
             } label: {
-                Label("En tu biblioteca · Descargar al iPhone", systemImage: "arrow.down.circle")
+                Label("En la PC · Pasar al iPhone", systemImage: "arrow.triangle.2.circlepath")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Color.appAccent)
+            }
+            .buttonStyle(.plain)
+        case .notInLibrary:
+            Button {
+                DownloadStatusAction.perform(for: track, status: status)
+            } label: {
+                Label("Descargar de YouTube", systemImage: "arrow.down.circle")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Color.appAccent)
             }

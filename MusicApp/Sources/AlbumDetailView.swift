@@ -380,15 +380,18 @@ struct AlbumDetailView: View {
                     return .error(active.errorMessage ?? "No se pudo descargar.")
                 }
                 if active.phase == .queued || active.phase == .downloading {
-                    return .inProgress
+                    let progress = active.phase == .downloading
+                        ? DownloadStatusResolver.progressValue(active.progress)
+                        : nil
+                    return .inProgress(progress: progress)
                 }
                 if active.phase == .awaitingDevice {
                     let targetID = active.trackID ?? active.videoID
                     switch downloads.state(for: targetID) {
                     case .downloaded:
                         return .both
-                    case .downloading:
-                        return .inProgress
+                    case .downloading(let progress):
+                        return .inProgress(progress: DownloadStatusResolver.progressValue(progress))
                     case .pending:
                         return .pending
                     case .failed(let message):
@@ -817,9 +820,9 @@ private struct AlbumTrackRow: View {
     @ViewBuilder
     private var trailingControl: some View {
         if track.state == "buscando" && status == nil {
-            SpinningArrows()
-                .font(.title3)
-                .foregroundStyle(Color.appAccent)
+            ProgressView()
+                .progressViewStyle(.circular)
+                .tint(Color.appAccent)
                 .frame(minWidth: 32, minHeight: 44)
         } else if let status = status {
             DownloadStatusControl(status: status, showLabel: false) {
