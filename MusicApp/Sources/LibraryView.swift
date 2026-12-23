@@ -2,7 +2,7 @@ import SwiftUI
 
 enum LibrarySection: String, CaseIterable, Identifiable {
     case music = "Música"
-    case liked = "Tus me gustas"
+    case liked = "Tus me gusta"
     case playlists = "Playlists"
     case albums = "Álbumes"
     case artists = "Artistas"

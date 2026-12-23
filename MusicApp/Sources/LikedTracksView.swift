@@ -19,7 +19,7 @@ struct LikedTracksLibraryRow: View {
                     Image(systemName: "heart.fill")
                         .font(.caption)
                         .foregroundStyle(Color.appAccent)
-                    Text("Tus me gustas")
+                    Text("Tus me gusta")
                         .font(.body.weight(.medium))
                         .foregroundStyle(.white)
                         .lineLimit(1)
@@ -104,7 +104,7 @@ struct LikedTracksView: View {
         .task(id: coverKey) {
             await loadArtworkColor()
         }
-        .alert("Descargar Tus me gustas", isPresented: $showDownloadAllConfirmation) {
+        .alert("Descargar Tus me gusta", isPresented: $showDownloadAllConfirmation) {
             Button("Descargar") {
                 downloads.downloadAll(tracks: tracks)
             }
@@ -123,7 +123,7 @@ struct LikedTracksView: View {
     }
 
     private var heroSection: some View {
-        DetailHeroHeader(title: "Tus me gustas", subtitle: subtitleText) {
+        DetailHeroHeader(title: "Tus me gusta", subtitle: subtitleText) {
             PlaylistCoverView(
                 tracks: tracks,
                 configuration: configuration,
@@ -152,7 +152,7 @@ struct LikedTracksView: View {
             }
             .buttonStyle(.plain)
             .disabled(tracks.isEmpty || allTracksDownloaded || !network.isConnected)
-            .accessibilityLabel("Descargar Tus me gustas")
+            .accessibilityLabel("Descargar Tus me gusta")
 
             Menu {
                 Button {
@@ -175,7 +175,7 @@ struct LikedTracksView: View {
                     .frame(width: 36, height: 44)
                     .contentShape(Rectangle())
             }
-            .accessibilityLabel("Opciones de Tus me gustas")
+            .accessibilityLabel("Opciones de Tus me gusta")
 
             Spacer(minLength: 8)
 
@@ -187,7 +187,7 @@ struct LikedTracksView: View {
                     player.playShuffled(
                         tracks: tracks,
                         configuration: configuration,
-                        title: "Tus me gustas"
+                        title: "Tus me gusta"
                     )
                 },
                 onPlay: {
@@ -196,7 +196,7 @@ struct LikedTracksView: View {
                         tracks: tracks,
                         startAt: 0,
                         configuration: configuration,
-                        title: "Tus me gustas"
+                        title: "Tus me gusta"
                     )
                 }
             )
@@ -240,7 +240,7 @@ struct LikedTracksView: View {
                     tracks: tracks,
                     startAt: index,
                     configuration: configuration,
-                    title: "Tus me gustas"
+                    title: "Tus me gusta"
                 )
             }
             .listRowBackground(Color.clear)

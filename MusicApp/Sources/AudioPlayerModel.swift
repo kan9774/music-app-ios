@@ -420,11 +420,9 @@ final class AudioPlayerModel: ObservableObject {
     func previous() {
         guard let index = currentIndex, entries.indices.contains(index) else { return }
         if index > 0, let previousIndex = lastPlayableIndex(in: 0..<index) {
-            recordManualSkipIfNeeded()
             loadTrack(at: previousIndex)
         } else if repeatMode == .all,
                   let last = lastPlayableIndex(in: 0..<entries.count) {
-            recordManualSkipIfNeeded()
             loadTrack(at: last)
         } else {
             seek(to: 0)
