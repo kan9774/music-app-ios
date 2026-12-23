@@ -85,6 +85,13 @@ final class AudioPlayerModel: ObservableObject {
     private var didRestorePersistedQueue = false
     private var persistTick = 0
 
+    // Seguimiento local de gustos para la reproducción actual.
+    private var listenedSeconds: Double = 0
+    private var lastObservedPosition: Double = 0
+    private var didCountCurrentPlay = false
+    private var currentPlaybackFailed = false
+    private var didStartCurrentPlayback = false
+
     private let persistedQueueKey = "player.queueState"
 
     init() {
@@ -109,6 +116,10 @@ final class AudioPlayerModel: ObservableObject {
     ) {
         guard tracks.indices.contains(index) else { return }
         guard TrackAvailability.isPlayable(tracks[index]) else { return }
+
+        if let current = currentTrack, current.id != tracks[index].id {
+            recordManualSkipIfNeeded()
+        }
 
         let playableOffsets = tracks.indices.filter { TrackAvailability.isPlayable(tracks[$0]) }
         guard let start = playableOffsets.firstIndex(of: index) else { return }
@@ -265,6 +276,7 @@ final class AudioPlayerModel: ObservableObject {
     func playEntry(id: UUID) {
         guard let index = entries.firstIndex(where: { $0.id == id }) else { return }
         guard index != currentIndex else { return }
+        recordManualSkipIfNeeded()
         loadTrack(at: index)
     }
 
@@ -272,6 +284,7 @@ final class AudioPlayerModel: ObservableObject {
         guard let current = currentIndex else { return }
         let upcoming = upcomingEntries
         guard upcoming.indices.contains(upcomingIndex) else { return }
+        recordManualSkipIfNeeded()
         loadTrack(at: current + 1 + upcomingIndex)
     }
 
@@ -315,11 +328,13 @@ final class AudioPlayerModel: ObservableObject {
         do {
             try configureAudioSession()
         } catch {
+            currentPlaybackFailed = true
             state = .error("No se pudo activar el audio: \(error.localizedDescription)")
             return
         }
         player.play()
         state = .playing
+        didStartCurrentPlayback = true
         updateNowPlaying(rate: 1.0)
         persistPlaybackState()
     }
@@ -393,9 +408,11 @@ final class AudioPlayerModel: ObservableObject {
         guard let index = currentIndex, entries.indices.contains(index) else { return }
         if index + 1 < entries.count,
            let nextIndex = firstPlayableIndex(in: (index + 1)..<entries.count) {
+            recordManualSkipIfNeeded()
             loadTrack(at: nextIndex)
         } else if repeatMode == .all,
                   let first = firstPlayableIndex(in: 0..<entries.count) {
+            recordManualSkipIfNeeded()
             loadTrack(at: first)
         }
     }
@@ -403,9 +420,11 @@ final class AudioPlayerModel: ObservableObject {
     func previous() {
         guard let index = currentIndex, entries.indices.contains(index) else { return }
         if index > 0, let previousIndex = lastPlayableIndex(in: 0..<index) {
+            recordManualSkipIfNeeded()
             loadTrack(at: previousIndex)
         } else if repeatMode == .all,
                   let last = lastPlayableIndex(in: 0..<entries.count) {
+            recordManualSkipIfNeeded()
             loadTrack(at: last)
         } else {
             seek(to: 0)
@@ -418,6 +437,7 @@ final class AudioPlayerModel: ObservableObject {
         let clamped = min(max(seconds, 0), upper)
         pendingRestorePosition = clamped
         pendingInitialSeek = nil
+        lastObservedPosition = clamped
         playback.setTime(clamped)
         let time = CMTime(seconds: clamped, preferredTimescale: 600)
         player.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
@@ -474,6 +494,7 @@ final class AudioPlayerModel: ObservableObject {
         pendingRestorePosition = max(0, startPosition)
         pendingInitialSeek = startPosition > 0 ? startPosition : nil
         pendingAutoplay = autoplay
+        resetPlaybackTracking(startPosition: max(0, startPosition))
         playback.reset(time: max(0, startPosition), duration: track.duration_seconds ?? 0)
         state = autoplay ? .loading : .paused
 
@@ -484,6 +505,7 @@ final class AudioPlayerModel: ObservableObject {
                   let streamURL = APIClient.audioURL(for: track, configuration: configuration) {
             url = streamURL
         } else {
+            currentPlaybackFailed = true
             state = .error("Sin conexión. Este tema no está descargado.")
             updateNowPlaying(rate: 0)
             if persist {
@@ -496,6 +518,7 @@ final class AudioPlayerModel: ObservableObject {
             do {
                 try configureAudioSession()
             } catch {
+                currentPlaybackFailed = true
                 state = .error("No se pudo activar el audio: \(error.localizedDescription)")
                 return
             }
@@ -519,12 +542,14 @@ final class AudioPlayerModel: ObservableObject {
                     }
                     if self.pendingAutoplay {
                         self.state = .playing
+                        self.didStartCurrentPlayback = true
                         self.updateNowPlaying(rate: 1.0)
                     } else {
                         self.state = .paused
                         self.updateNowPlaying(rate: 0)
                     }
                 case .failed:
+                    self.currentPlaybackFailed = true
                     let detail = observedItem.error?.localizedDescription ?? "error desconocido"
                     self.state = .error("No se pudo reproducir: \(detail)")
                     self.updateNowPlaying(rate: 0)
@@ -549,6 +574,7 @@ final class AudioPlayerModel: ObservableObject {
         ) { [weak self] time in
             guard let self = self else { return }
             if time.seconds.isFinite && time.seconds >= 0 {
+                self.accumulateListenedTime(at: time.seconds)
                 if self.isPlaying || time.seconds > 0 || self.playback.currentTime == 0 {
                     self.playback.updateTime(time.seconds)
                     self.pendingRestorePosition = time.seconds
@@ -585,6 +611,7 @@ final class AudioPlayerModel: ObservableObject {
     }
 
     private func handlePlaybackEnded() {
+        recordCompletedPlayIfNeeded()
         switch repeatMode {
         case .one:
             replayCurrentTrack()
@@ -614,6 +641,7 @@ final class AudioPlayerModel: ObservableObject {
 
     private func replayCurrentTrack() {
         guard let player = player else { return }
+        resetPlaybackTracking(startPosition: 0)
         playback.setTime(0)
         pendingRestorePosition = 0
         player.seek(to: .zero, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] finished in
@@ -623,16 +651,74 @@ final class AudioPlayerModel: ObservableObject {
                     do {
                         try self.configureAudioSession()
                     } catch {
+                        self.currentPlaybackFailed = true
                         self.state = .error("No se pudo activar el audio: \(error.localizedDescription)")
                         return
                     }
                     self.player?.play()
                     self.state = .playing
+                    self.didStartCurrentPlayback = true
                     self.updateNowPlaying(rate: 1.0)
                     self.persistPlaybackState()
                 }
             }
         }
+    }
+
+    // MARK: - Gustos y actividad
+
+    private func resetPlaybackTracking(startPosition: Double) {
+        listenedSeconds = 0
+        lastObservedPosition = max(0, startPosition)
+        didCountCurrentPlay = false
+        currentPlaybackFailed = false
+        didStartCurrentPlayback = false
+    }
+
+    /// Suma tiempo real de reproducción. Los saltos grandes (adelantar en la
+    /// barra) no suman; además se exige el 70 % de la duración del tema.
+    private func accumulateListenedTime(at position: Double) {
+        guard let track = currentTrack else { return }
+        let delta = position - lastObservedPosition
+        lastObservedPosition = position
+        guard isPlaying, !currentPlaybackFailed, !didCountCurrentPlay else { return }
+        if delta > 0 && delta <= 2.0 {
+            listenedSeconds += delta
+        }
+        let duration = playback.duration > 0 ? playback.duration : (track.duration_seconds ?? 0)
+        guard duration > 0 else { return }
+        if listenedSeconds >= duration * 0.7 {
+            didCountCurrentPlay = true
+            TasteStore.shared.recordPlay(track)
+        }
+    }
+
+    private func recordCompletedPlayIfNeeded() {
+        guard let track = currentTrack,
+              !didCountCurrentPlay,
+              !currentPlaybackFailed else { return }
+        let duration = playback.duration > 0 ? playback.duration : (track.duration_seconds ?? 0)
+        if duration <= 0 {
+            didCountCurrentPlay = true
+            TasteStore.shared.recordPlay(track)
+        }
+    }
+
+    /// Cuenta un salteo manual antes de 30 s. No cuentan errores, fallas de red,
+    /// temas que nunca llegaron a sonar ni temas ya escuchados al 70 %.
+    private func recordManualSkipIfNeeded() {
+        guard let track = currentTrack,
+              didStartCurrentPlayback,
+              !currentPlaybackFailed,
+              !didCountCurrentPlay else { return }
+        if case .error = state {
+            return
+        }
+        if !DownloadsManager.shared.isDownloaded(track.id), !NetworkMonitor.shared.isConnected {
+            return
+        }
+        guard playback.currentTime < 30 else { return }
+        TasteStore.shared.recordSkip(track)
     }
 
     private func finishPlayback() {
