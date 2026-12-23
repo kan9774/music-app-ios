@@ -8,7 +8,7 @@ enum ExploreCatalog {
             id: "rioplatense",
             name: "Rioplatense",
             subgenres: [
-                ExploreSubgenre(id: "rock-uruguayo", name: "Rock uruguayo", searchTerm: "rock uruguayo"),
+                ExploreSubgenre(id: "rock-rioplatense", name: "Rock", searchTerm: "rock rioplatense"),
                 ExploreSubgenre(id: "candombe", name: "Candombe", searchTerm: "candombe"),
                 ExploreSubgenre(id: "murga", name: "Murga", searchTerm: "murga"),
                 ExploreSubgenre(id: "cumbia", name: "Cumbia", searchTerm: "cumbia"),
