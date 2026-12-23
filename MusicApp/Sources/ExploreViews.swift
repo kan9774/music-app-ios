@@ -73,26 +73,25 @@ private struct ExploreGenreCard: View {
     }
 
     var body: some View {
-        ZStack(alignment: .bottomLeading) {
-            LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
-
-            VStack(alignment: .leading, spacing: 6) {
-                Image(systemName: "music.note.list")
-                    .font(.headline.weight(.semibold))
-                    .foregroundStyle(.white.opacity(0.85))
-                Spacer(minLength: 18)
-                Text(genre.name)
-                    .font(.headline.weight(.bold))
-                    .foregroundStyle(.white)
-                    .lineLimit(2)
-                Text(subtitle)
-                    .font(.caption2)
-                    .foregroundStyle(.white.opacity(0.78))
-                    .lineLimit(2)
-            }
-            .padding(14)
+        VStack(alignment: .leading, spacing: 6) {
+            Image(systemName: "music.note.list")
+                .font(.headline.weight(.semibold))
+                .foregroundStyle(.white.opacity(0.85))
+            Spacer(minLength: 18)
+            Text(genre.name)
+                .font(.headline.weight(.bold))
+                .foregroundStyle(.white)
+                .lineLimit(2)
+            Text(subtitle)
+                .font(.caption2)
+                .foregroundStyle(.white.opacity(0.78))
+                .lineLimit(2)
         }
-        .frame(maxWidth: .infinity, minHeight: 124, alignment: .leading)
+        .padding(14)
+        .frame(maxWidth: .infinity, minHeight: 124, alignment: .bottomLeading)
+        .background(
+            LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
+        )
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)

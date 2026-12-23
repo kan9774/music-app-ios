@@ -23,7 +23,7 @@ enum ExploreCatalog {
                 ExploreSubgenre(id: "rock-clasico", name: "Clásico", searchTerm: "rock clásico"),
                 ExploreSubgenre(id: "rock-alternativo", name: "Alternativo", searchTerm: "rock alternativo"),
                 ExploreSubgenre(id: "rock-punk", name: "Punk", searchTerm: "punk rock"),
-                ExploreSubgenre(id: "rock-metal", name: "Metal", searchTerm: "metal rock"),
+                ExploreSubgenre(id: "rock-metal", name: "Metal", searchTerm: "heavy metal"),
                 ExploreSubgenre(id: "rock-progresivo", name: "Progresivo", searchTerm: "rock progresivo")
             ],
             showsLanguageFilter: true
