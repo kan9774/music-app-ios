@@ -31,6 +31,14 @@ struct SettingsView: View {
                     .disabled(downloads.records.isEmpty && downloads.usedSpaceBytes == 0)
                 }
 
+                Section("Gustos") {
+                    NavigationLink {
+                        ActivityView()
+                    } label: {
+                        Label("Mi actividad", systemImage: "heart")
+                    }
+                }
+
                 Section("Sincronización") {
                     LabeledContent("Última sincronización", value: lastSyncText)
                 }
