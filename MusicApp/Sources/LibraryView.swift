@@ -115,7 +115,7 @@ struct LibraryTabView: View {
         } else {
             List {
                 ForEach(Array(catalog.tracks.enumerated()), id: \.element.id) { index, track in
-                    TrackRow(track: track, configuration: configuration) {
+                    TrackRow(track: track, configuration: configuration, player: player) {
                         player.play(
                             tracks: catalog.tracks,
                             startAt: index,
@@ -247,7 +247,7 @@ struct LibraryTabView: View {
         } else {
             List {
                 ForEach(Array(downloadedTracks.enumerated()), id: \.element.id) { index, track in
-                    TrackRow(track: track, configuration: configuration) {
+                    TrackRow(track: track, configuration: configuration, player: player) {
                         player.play(
                             tracks: downloadedTracks,
                             startAt: index,

@@ -108,7 +108,13 @@ struct HomeTabView: View {
                                     title: "Escuchar ahora"
                                 )
                             },
-                            onRemove: removeAction
+                            onRemove: removeAction,
+                            onPlayNext: {
+                                player.playNext(track, configuration: configuration)
+                            },
+                            onAddToQueue: {
+                                player.addToQueue(track, configuration: configuration)
+                            }
                         )
                         if index < listenNowTracks.count - 1 {
                             Divider()
@@ -225,10 +231,13 @@ struct ListenNowRow: View {
     let configuration: ServerConfiguration
     let onTap: () -> Void
     let onRemove: (() -> Void)?
+    let onPlayNext: () -> Void
+    let onAddToQueue: () -> Void
     @ObservedObject private var downloads = DownloadsManager.shared
     @ObservedObject private var youTubeDownloads = YouTubeDownloadsManager.shared
     @ObservedObject private var network = NetworkMonitor.shared
     @State private var showAddToList = false
+    @State private var dragOffset: CGFloat = 0
 
     private var canPlay: Bool {
         downloads.isDownloaded(track.id) || network.isConnected
@@ -239,66 +248,116 @@ struct ListenNowRow: View {
     }
 
     var body: some View {
-        HStack(spacing: 8) {
-            Button(action: onTap) {
-                HStack(spacing: 12) {
-                    CoverImage(track: track, pixelSize: 96, displaySize: 48, configuration: configuration)
-                        .cornerRadius(6)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(track.title)
-                            .font(.body)
-                            .foregroundStyle(.white)
-                            .lineLimit(1)
-                        Text(track.displayArtist)
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-                    Spacer(minLength: 8)
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .disabled(!canPlay)
-            .opacity(canPlay ? 1 : 0.45)
-
-            DownloadStatusControl(status: downloadStatus, showLabel: false) {
-                DownloadStatusAction.perform(for: track, status: downloadStatus)
+        ZStack(alignment: .leading) {
+            if dragOffset > 0 {
+                Image(systemName: "plus.circle.fill")
+                    .font(.title3)
+                    .foregroundStyle(Color.appAccent)
+                    .padding(.leading, 10)
+                    .opacity(min(Double(dragOffset / 64), 1))
             }
 
-            Menu {
-                Button {
-                    onTap()
-                } label: {
-                    Label("Reproducir", systemImage: "play.fill")
-                }
-                Button {
-                    showAddToList = true
-                } label: {
-                    Label("Agregar a playlist", systemImage: "text.badge.plus")
-                }
-                if let onRemove = onRemove {
-                    Button(role: .destructive) {
-                        onRemove()
-                    } label: {
-                        Label("Quitar de Escuchar ahora", systemImage: "minus.circle")
+            HStack(spacing: 8) {
+                Button(action: onTap) {
+                    HStack(spacing: 12) {
+                        CoverImage(track: track, pixelSize: 96, displaySize: 48, configuration: configuration)
+                            .cornerRadius(6)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(track.title)
+                                .font(.body)
+                                .foregroundStyle(.white)
+                                .lineLimit(1)
+                            Text(track.displayArtist)
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                        Spacer(minLength: 8)
                     }
-                }
-                Divider()
-                TrackDownloadMenuItems(track: track)
-            } label: {
-                Image(systemName: "ellipsis")
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(.white.opacity(0.8))
-                    .frame(width: 36, height: 44)
                     .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(!canPlay)
+                .opacity(canPlay ? 1 : 0.45)
+
+                DownloadStatusControl(status: downloadStatus, showLabel: false) {
+                    DownloadStatusAction.perform(for: track, status: downloadStatus)
+                }
+
+                Menu {
+                    Button {
+                        onPlayNext()
+                    } label: {
+                        Label("Reproducir a continuación", systemImage: "arrow.right.circle")
+                    }
+                    .disabled(!canPlay)
+                    Button {
+                        onAddToQueue()
+                    } label: {
+                        Label("Agregar a la cola", systemImage: "plus.circle")
+                    }
+                    .disabled(!canPlay)
+                    Divider()
+                    Button {
+                        onTap()
+                    } label: {
+                        Label("Reproducir", systemImage: "play.fill")
+                    }
+                    Button {
+                        showAddToList = true
+                    } label: {
+                        Label("Agregar a playlist", systemImage: "text.badge.plus")
+                    }
+                    if let onRemove = onRemove {
+                        Button(role: .destructive) {
+                            onRemove()
+                        } label: {
+                            Label("Quitar de Escuchar ahora", systemImage: "minus.circle")
+                        }
+                    }
+                    Divider()
+                    TrackDownloadMenuItems(track: track)
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(.white.opacity(0.8))
+                        .frame(width: 36, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel("Opciones de \(track.title)")
             }
-            .accessibilityLabel("Opciones de \(track.title)")
+            .padding(.vertical, 4)
+            .offset(x: dragOffset)
         }
-        .padding(.vertical, 4)
+        .simultaneousGesture(swipeGesture)
         .sheet(isPresented: $showAddToList) {
             AddToListSheet(track: track, configuration: configuration)
         }
+    }
+
+    private var swipeGesture: some Gesture {
+        DragGesture(minimumDistance: 24, coordinateSpace: .local)
+            .onChanged { value in
+                guard canPlay else { return }
+                let dx = value.translation.width
+                let dy = value.translation.height
+                guard dx > 0, abs(dx) > abs(dy) * 1.4 else { return }
+                dragOffset = min(dx, 96)
+            }
+            .onEnded { value in
+                let dx = value.translation.width
+                let dy = value.translation.height
+                let shouldQueue = canPlay
+                    && dragOffset >= 64
+                    && dx > 0
+                    && abs(dx) > abs(dy)
+                withAnimation(.spring(response: 0.25, dampingFraction: 0.8)) {
+                    dragOffset = 0
+                }
+                if shouldQueue {
+                    onAddToQueue()
+                }
+            }
     }
 }
 
