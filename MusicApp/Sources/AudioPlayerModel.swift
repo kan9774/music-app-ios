@@ -288,10 +288,15 @@ final class AudioPlayerModel: ObservableObject {
 
     func pause() {
         player?.pause()
-        guard isPlaying else { return }
-        state = .paused
-        updateNowPlaying(rate: 0)
-        persistPlaybackState()
+        switch state {
+        case .playing, .loading:
+            pendingAutoplay = false
+            state = .paused
+            updateNowPlaying(rate: 0)
+            persistPlaybackState()
+        default:
+            break
+        }
     }
 
     func resume() {

@@ -22,6 +22,7 @@ struct ServerInfo: Decodable {
         let downloads: Bool?
         let youtube: Bool?
         let albums: Bool?
+        let explore: Bool?
     }
 
     struct Limits: Decodable {
@@ -192,10 +193,20 @@ struct SearchItem: Decodable, Identifiable, Equatable {
 }
 
 struct SearchResponse: Decodable {
+    struct Page: Decodable {
+        let limit: Int?
+        let offset: Int?
+        let total: Int?
+        let next_offset: Int?
+        let has_more: Bool?
+    }
+
     let query: String?
+    let mode: String?
     let offset: Int?
     let limit: Int?
     let items: [SearchItem]
+    let page: Page?
 }
 
 struct AlbumSummary: Decodable, Equatable, Identifiable {
@@ -614,6 +625,30 @@ final class APIClient {
         var request = authorizedRequest(url: url)
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         return try await send(request)
+    }
+
+    func searchExplore(query: String, limit: Int = 30, offset: Int = 0) async throws -> SearchResponse {
+        let items = [
+            URLQueryItem(name: "q", value: query),
+            URLQueryItem(name: "mode", value: "explore"),
+            URLQueryItem(name: "limit", value: String(limit)),
+            URLQueryItem(name: "offset", value: String(offset))
+        ]
+        guard let url = APIClient.makeURL(configuration: configuration, path: "/api/v1/search", queryItems: items) else {
+            throw APIClientError.invalidAddress
+        }
+        var request = authorizedRequest(url: url)
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        return try await send(request)
+    }
+
+    static func explorePreviewURL(videoID: String, configuration: ServerConfiguration) -> URL? {
+        let encoded = videoID.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? videoID
+        return makeURL(
+            configuration: configuration,
+            path: "/api/v1/explore/preview/\(encoded)",
+            queryItems: [URLQueryItem(name: "token", value: configuration.token)]
+        )
     }
 
     func searchAlbums(query: String, limit: Int = 20, offset: Int = 0) async throws -> AlbumsResponse {
