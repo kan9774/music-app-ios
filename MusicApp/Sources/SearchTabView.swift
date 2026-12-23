@@ -11,6 +11,8 @@ private enum SearchFilter: String, CaseIterable, Equatable, Identifiable {
 }
 
 struct SearchTabView: View {
+    @Environment(\.scenePhase) private var scenePhase
+
     let configuration: ServerConfiguration
     @ObservedObject var player: AudioPlayerModel
     @Binding var query: String
@@ -151,7 +153,15 @@ struct SearchTabView: View {
             }
         }
         .onChange(of: player.state) { state in
-            if case .playing = state {
+            switch state {
+            case .playing, .loading:
+                explorePreview.stop()
+            default:
+                break
+            }
+        }
+        .onChange(of: scenePhase) { phase in
+            if phase != .active {
                 explorePreview.stop()
             }
         }

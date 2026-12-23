@@ -111,7 +111,7 @@ final class ExplorePreviewPlayer: ObservableObject {
         }
     }
 
-    private func stop() {
+    func stop() {
         cleanup()
         activeVideoID = nil
         isLoading = false
