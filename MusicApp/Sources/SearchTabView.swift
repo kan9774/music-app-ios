@@ -301,6 +301,7 @@ struct SearchTabView: View {
                     TrackRow(
                         track: track,
                         configuration: configuration,
+                        player: player,
                         showDownloadStatusLabel: true
                     ) {
                         player.play(

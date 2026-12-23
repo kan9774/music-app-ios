@@ -513,7 +513,13 @@ struct AlbumDetailView: View {
             configuration: configuration,
             onPlay: { playLocal(track) },
             onAction: { DownloadStatusAction.perform(for: track, status: status) },
-            onPick: {}
+            onPick: {},
+            onPlayNext: canPlay ? {
+                player.playNext(track, configuration: configuration)
+            } : nil,
+            onAddToQueue: canPlay ? {
+                player.addToQueue(track, configuration: configuration)
+            } : nil
         )
     }
 
@@ -549,11 +555,21 @@ struct AlbumDetailView: View {
             canPlay: canPlay,
             isWorking: isEnqueueing,
             showsPickButton: canPick,
-            menuTrack: nil,
+            menuTrack: canPlay ? local : nil,
             configuration: configuration,
             onPlay: { play(track) },
             onAction: { handleDownloadAction(for: track) },
-            onPick: { pickerTrack = track }
+            onPick: { pickerTrack = track },
+            onPlayNext: canPlay ? {
+                if let local = local {
+                    player.playNext(local, configuration: configuration)
+                }
+            } : nil,
+            onAddToQueue: canPlay ? {
+                if let local = local {
+                    player.addToQueue(local, configuration: configuration)
+                }
+            } : nil
         )
     }
 
@@ -1114,6 +1130,8 @@ private struct AlbumTrackRow: View {
     let onPlay: () -> Void
     let onAction: () -> Void
     let onPick: () -> Void
+    let onPlayNext: (() -> Void)?
+    let onAddToQueue: (() -> Void)?
 
     @State private var showAddToList = false
 
@@ -1160,6 +1178,17 @@ private struct AlbumTrackRow: View {
 
             if let menuTrack = menuTrack {
                 Menu {
+                    if let onPlayNext = onPlayNext {
+                        Button(action: onPlayNext) {
+                            Label("Reproducir a continuación", systemImage: "arrow.right.circle")
+                        }
+                    }
+                    if let onAddToQueue = onAddToQueue {
+                        Button(action: onAddToQueue) {
+                            Label("Agregar a la cola", systemImage: "plus.circle")
+                        }
+                    }
+                    Divider()
                     Button {
                         showAddToList = true
                     } label: {
@@ -1178,6 +1207,14 @@ private struct AlbumTrackRow: View {
             }
         }
         .padding(.vertical, 4)
+        .swipeActions(edge: .leading, allowsFullSwipe: true) {
+            if let onAddToQueue = onAddToQueue {
+                Button(action: onAddToQueue) {
+                    Label("Agregar a la cola", systemImage: "plus.circle")
+                }
+                .tint(Color.appAccent)
+            }
+        }
         .sheet(isPresented: $showAddToList) {
             if let menuTrack = menuTrack {
                 AddToListSheet(track: menuTrack, configuration: configuration)

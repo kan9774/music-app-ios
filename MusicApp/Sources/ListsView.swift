@@ -290,7 +290,12 @@ struct ListDetailView: View {
     @ViewBuilder
     private var trackRows: some View {
         ForEach(Array(tracks.enumerated()), id: \.element.id) { index, track in
-            TrackRow(track: track, configuration: configuration) {
+            TrackRow(
+                track: track,
+                configuration: configuration,
+                player: player,
+                swipeToRemove: swipeRemoveAction(for: track)
+            ) {
                 player.play(
                     tracks: tracks,
                     startAt: index,
@@ -299,16 +304,12 @@ struct ListDetailView: View {
                 )
             }
             .listRowBackground(Color.clear)
-            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                if network.isConnected && !isWorking {
-                    Button(role: .destructive) {
-                        removeTrack(track)
-                    } label: {
-                        Label("Quitar", systemImage: "trash")
-                    }
-                }
-            }
         }
+    }
+
+    private func swipeRemoveAction(for track: Track) -> (() -> Void)? {
+        guard network.isConnected && !isWorking else { return nil }
+        return { removeTrack(track) }
     }
 
     @ViewBuilder

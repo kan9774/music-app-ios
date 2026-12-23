@@ -376,7 +376,7 @@ struct CreatedPlaylistView: View {
         } else {
             List {
                 ForEach(Array(tracks.enumerated()), id: \.element.id) { index, track in
-                    TrackRow(track: track, configuration: configuration) {
+                    TrackRow(track: track, configuration: configuration, player: player) {
                         player.play(
                             tracks: tracks,
                             startAt: index,

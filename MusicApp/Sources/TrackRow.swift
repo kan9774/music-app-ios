@@ -3,7 +3,9 @@ import SwiftUI
 struct TrackRow: View {
     let track: Track
     let configuration: ServerConfiguration
+    let player: AudioPlayerModel
     let showDownloadStatusLabel: Bool
+    let swipeToRemove: (() -> Void)?
     let onTap: () -> Void
     @ObservedObject private var downloads = DownloadsManager.shared
     @ObservedObject private var youTubeDownloads = YouTubeDownloadsManager.shared
@@ -13,12 +15,16 @@ struct TrackRow: View {
     init(
         track: Track,
         configuration: ServerConfiguration,
+        player: AudioPlayerModel,
         showDownloadStatusLabel: Bool = true,
+        swipeToRemove: (() -> Void)? = nil,
         onTap: @escaping () -> Void
     ) {
         self.track = track
         self.configuration = configuration
+        self.player = player
         self.showDownloadStatusLabel = showDownloadStatusLabel
+        self.swipeToRemove = swipeToRemove
         self.onTap = onTap
     }
 
@@ -69,6 +75,22 @@ struct TrackRow: View {
 
             Menu {
                 Button {
+                    player.playNext(track, configuration: configuration)
+                } label: {
+                    Label("Reproducir a continuación", systemImage: "arrow.right.circle")
+                }
+                .disabled(!canPlay)
+
+                Button {
+                    player.addToQueue(track, configuration: configuration)
+                } label: {
+                    Label("Agregar a la cola", systemImage: "plus.circle")
+                }
+                .disabled(!canPlay)
+
+                Divider()
+
+                Button {
                     showAddToList = true
                 } label: {
                     Label("Agregar a playlist", systemImage: "text.badge.plus")
@@ -83,6 +105,25 @@ struct TrackRow: View {
                     .contentShape(Rectangle())
             }
             .accessibilityLabel("Opciones de \(track.title)")
+        }
+        .swipeActions(edge: .leading, allowsFullSwipe: true) {
+            if canPlay {
+                Button {
+                    player.addToQueue(track, configuration: configuration)
+                } label: {
+                    Label("Agregar a la cola", systemImage: "plus.circle")
+                }
+                .tint(Color.appAccent)
+            }
+        }
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            if let swipeToRemove = swipeToRemove {
+                Button(role: .destructive) {
+                    swipeToRemove()
+                } label: {
+                    Label("Quitar", systemImage: "trash")
+                }
+            }
         }
         .sheet(isPresented: $showAddToList) {
             AddToListSheet(track: track, configuration: configuration)
