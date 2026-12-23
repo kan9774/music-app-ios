@@ -1,5 +1,10 @@
 import SwiftUI
 
+enum LibraryCollectionKind: Equatable {
+    case album
+    case genre
+}
+
 struct CatalogCollection: Identifiable {
     let id: String
     let title: String

@@ -1,10 +1,16 @@
 import SwiftUI
 import UIKit
 
+enum AlbumDetailSource {
+    case search(AlbumSummary)
+    case library(CatalogCollection, LibraryCollectionKind)
+}
+
 struct AlbumDetailView: View {
-    let collection: AlbumSummary
+    private let source: AlbumDetailSource
     let configuration: ServerConfiguration
     @ObservedObject var player: AudioPlayerModel
+    private let onRefresh: (() async -> Void)?
 
     @ObservedObject private var catalog = LocalCatalog.shared
     @ObservedObject private var downloads = DownloadsManager.shared
@@ -20,8 +26,91 @@ struct AlbumDetailView: View {
     @State private var downloadFeedback: String?
     @State private var isEnqueueing = false
 
+    init(
+        collection: AlbumSummary,
+        configuration: ServerConfiguration,
+        player: AudioPlayerModel
+    ) {
+        self.source = .search(collection)
+        self.configuration = configuration
+        self.player = player
+        self.onRefresh = nil
+    }
+
+    init(
+        libraryCollection: CatalogCollection,
+        kind: LibraryCollectionKind,
+        configuration: ServerConfiguration,
+        player: AudioPlayerModel,
+        onRefresh: (() async -> Void)? = nil
+    ) {
+        self.source = .library(libraryCollection, kind)
+        self.configuration = configuration
+        self.player = player
+        self.onRefresh = onRefresh
+    }
+
+    private var isLibraryMode: Bool {
+        if case .library(_, _) = source { return true }
+        return false
+    }
+
+    private var localKind: LibraryCollectionKind? {
+        if case .library(_, let kind) = source { return kind }
+        return nil
+    }
+
+    private var localSnapshot: CatalogCollection? {
+        guard case .library(let collection, let kind) = source else { return nil }
+        let grouped: [CatalogCollection]
+        switch kind {
+        case .album:
+            grouped = CatalogGrouping.albums(from: catalog.tracks)
+        case .genre:
+            grouped = CatalogGrouping.genres(from: catalog.tracks)
+        }
+        return grouped.first { $0.id == collection.id } ?? collection
+    }
+
+    private var localTracks: [Track] {
+        localSnapshot?.tracks ?? []
+    }
+
+    private var localPlayableTracks: [Track] {
+        localTracks.filter { downloads.isDownloaded($0.id) || network.isConnected }
+    }
+
+    private var localCoverTrack: Track? {
+        localTracks.first { $0.has_cover != false } ?? localTracks.first
+    }
+
+    private var searchLoadKey: String {
+        if case .search(let collection) = source {
+            return "search-\(collection.collection_id)"
+        }
+        return "library"
+    }
+
+    private var localArtworkKey: String {
+        guard isLibraryMode else { return "search" }
+        let track = localCoverTrack
+        return "\(localSnapshot?.id ?? "")|\(localTracks.count)|\(track?.id ?? "none")|\(track?.revision ?? 0)"
+    }
+
     private var albumInfo: AlbumSummary {
-        detail?.album ?? collection
+        if case .search(let collection) = source {
+            return detail?.album ?? collection
+        }
+        return AlbumSummary(
+            collection_id: 0,
+            name: localSnapshot?.title ?? "",
+            artist: localTracks.first?.displayArtist,
+            year: nil,
+            track_count: localTracks.count,
+            artwork_url: nil,
+            genre: localKind == .genre ? localSnapshot?.title : localTracks.first?.genre,
+            country: nil
+        )
     }
 
     private var tracks: [AlbumTrack] {
@@ -29,6 +118,20 @@ struct AlbumDetailView: View {
     }
 
     private var subtitleText: String {
+        if let kind = localKind {
+            var parts: [String] = []
+            if kind == .album {
+                let artist = albumInfo.artist?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                if !artist.isEmpty {
+                    parts.append(artist)
+                }
+            }
+            let count = localTracks.count
+            if count > 0 {
+                parts.append(count == 1 ? "1 tema" : "\(count) temas")
+            }
+            return parts.joined(separator: " · ")
+        }
         var parts: [String] = []
         if let artist = albumInfo.artist?.trimmingCharacters(in: .whitespacesAndNewlines), !artist.isEmpty {
             parts.append(artist)
@@ -54,15 +157,26 @@ struct AlbumDetailView: View {
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
             .refreshable {
-                await loadAlbumAndPoll()
+                if isLibraryMode {
+                    if let onRefresh = onRefresh {
+                        await onRefresh()
+                    }
+                } else {
+                    await loadAlbumAndPoll()
+                }
             }
         }
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
         .toolbarColorScheme(.dark, for: .navigationBar)
-        .task(id: collection.collection_id) {
+        .task(id: searchLoadKey) {
+            guard !isLibraryMode else { return }
             await loadAlbumAndPoll()
+        }
+        .task(id: localArtworkKey) {
+            guard isLibraryMode else { return }
+            await loadLocalArtworkColor()
         }
         .sheet(item: $pickerTrack) { track in
             AlbumCandidatePickerSheet(track: track, albumTitle: albumInfo.name) { videoID in
@@ -77,9 +191,7 @@ struct AlbumDetailView: View {
     private var heroSection: some View {
         VStack(alignment: .leading, spacing: 16) {
             DetailHeroHeader(title: albumInfo.name, subtitle: subtitleText) {
-                RemoteArtworkHero(urlString: albumInfo.artwork_url, size: 230) { color in
-                    artworkColor = color
-                }
+                heroCover
             } actions: {
                 actionsRow
             }
@@ -123,6 +235,48 @@ struct AlbumDetailView: View {
         .listRowSeparator(.hidden)
     }
 
+    @ViewBuilder
+    private var heroCover: some View {
+        if let kind = localKind {
+            if kind == .genre {
+                PlaylistCoverView(
+                    tracks: localTracks,
+                    configuration: configuration,
+                    displaySize: 230,
+                    cornerRadius: 12
+                )
+                .shadow(color: .black.opacity(0.45), radius: 18, y: 10)
+            } else if let track = localCoverTrack {
+                CoverImage(
+                    track: track,
+                    pixelSize: 600,
+                    displaySize: 230,
+                    configuration: configuration
+                )
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .shadow(color: .black.opacity(0.45), radius: 18, y: 10)
+            } else {
+                localCoverPlaceholder
+            }
+        } else {
+            RemoteArtworkHero(urlString: albumInfo.artwork_url, size: 230) { color in
+                artworkColor = color
+            }
+        }
+    }
+
+    private var localCoverPlaceholder: some View {
+        ZStack {
+            Color.white.opacity(0.08)
+            Image(systemName: "music.note")
+                .font(.system(size: 64, weight: .semibold))
+                .foregroundStyle(.secondary)
+        }
+        .frame(width: 230, height: 230)
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .shadow(color: .black.opacity(0.45), radius: 18, y: 10)
+    }
+
     private var actionsRow: some View {
         HStack(spacing: 18) {
             Button {
@@ -132,8 +286,8 @@ struct AlbumDetailView: View {
                     .frame(width: 36, height: 44)
             }
             .buttonStyle(.plain)
-            .disabled(tracks.isEmpty || isEnqueueing)
-            .accessibilityLabel("Descargar álbum")
+            .disabled(isLibraryMode ? localTracks.isEmpty : (tracks.isEmpty || isEnqueueing))
+            .accessibilityLabel(localKind == .genre ? "Descargar género" : "Descargar álbum")
 
             Menu {
                 albumMenuItems
@@ -144,7 +298,7 @@ struct AlbumDetailView: View {
                     .frame(width: 36, height: 44)
                     .contentShape(Rectangle())
             }
-            .accessibilityLabel("Opciones del álbum")
+            .accessibilityLabel(localKind == .genre ? "Opciones del género" : "Opciones del álbum")
 
             Spacer(minLength: 8)
 
@@ -190,29 +344,63 @@ struct AlbumDetailView: View {
 
     @ViewBuilder
     private var albumMenuItems: some View {
-        if !playableTracks.isEmpty {
-            Button {
-                downloadAllToPhone()
-            } label: {
-                Label("Descargar todo al iPhone", systemImage: "arrow.down.to.line")
+        if isLibraryMode {
+            if !localTracks.isEmpty {
+                Button {
+                    downloadAllLocalToPhone()
+                } label: {
+                    Label("Descargar todo al iPhone", systemImage: "arrow.down.to.line")
+                }
+                .disabled(isEnqueueing || !network.isConnected)
             }
-            .disabled(isEnqueueing || !network.isConnected)
-        }
 
-        Button(role: .destructive) {
-            deleteAlbumDownloads()
-        } label: {
-            Label("Quitar descargas del álbum", systemImage: "trash")
-        }
-        .disabled(!hasAnyPhoneDownload)
+            Button(role: .destructive) {
+                deleteLocalDownloads()
+            } label: {
+                Label(localRemoveDownloadsTitle, systemImage: "trash")
+            }
+            .disabled(!hasAnyPhoneDownload)
 
-        Divider()
+            Divider()
 
-        Button {
-            Task { await loadAlbumAndPoll() }
-        } label: {
-            Label("Actualizar", systemImage: "arrow.clockwise")
+            Button {
+                Task {
+                    if let onRefresh = onRefresh {
+                        await onRefresh()
+                    }
+                }
+            } label: {
+                Label("Actualizar", systemImage: "arrow.clockwise")
+            }
+        } else {
+            if !playableTracks.isEmpty {
+                Button {
+                    downloadAllToPhone()
+                } label: {
+                    Label("Descargar todo al iPhone", systemImage: "arrow.down.to.line")
+                }
+                .disabled(isEnqueueing || !network.isConnected)
+            }
+
+            Button(role: .destructive) {
+                deleteAlbumDownloads()
+            } label: {
+                Label("Quitar descargas del álbum", systemImage: "trash")
+            }
+            .disabled(!hasAnyPhoneDownload)
+
+            Divider()
+
+            Button {
+                Task { await loadAlbumAndPoll() }
+            } label: {
+                Label("Actualizar", systemImage: "arrow.clockwise")
+            }
         }
+    }
+
+    private var localRemoveDownloadsTitle: String {
+        localKind == .genre ? "Quitar descargas del género" : "Quitar descargas del álbum"
     }
 
     private func matchingBanner(_ detail: AlbumDetailResponse) -> some View {
@@ -242,7 +430,27 @@ struct AlbumDetailView: View {
 
     @ViewBuilder
     private var tracksSection: some View {
-        if isLoading && detail == nil {
+        if isLibraryMode {
+            if localTracks.isEmpty {
+                Text(localKind == .genre ? "Este género no tiene temas." : "Este álbum no tiene temas.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .padding(.vertical, 8)
+                    .listRowBackground(Color.clear)
+            } else {
+                ForEach(Array(localTracks.enumerated()), id: \.element.id) { index, track in
+                    localTrackRow(track, index: index)
+                        .listRowBackground(Color.clear)
+                }
+
+                Text(localTracks.count == 1 ? "1 tema" : "\(localTracks.count) temas")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+                    .listRowBackground(Color.clear)
+            }
+        } else if isLoading && detail == nil {
             HStack(spacing: 10) {
                 ProgressView()
                     .tint(Color.appAccent)
@@ -285,6 +493,30 @@ struct AlbumDetailView: View {
         }
     }
 
+    private func localTrackRow(_ track: Track, index: Int) -> AlbumTrackRow {
+        let status = DownloadStatusResolver.status(for: track)
+        let canPlay = downloads.isDownloaded(track.id) || network.isConnected
+        return AlbumTrackRow(
+            index: index,
+            trackNumber: nil,
+            title: track.title,
+            artistText: track.displayArtist,
+            durationSeconds: track.duration_seconds,
+            stateBadge: nil,
+            resultBadge: nil,
+            status: status,
+            isSearching: false,
+            canPlay: canPlay,
+            isWorking: false,
+            showsPickButton: false,
+            menuTrack: track,
+            configuration: configuration,
+            onPlay: { playLocal(track) },
+            onAction: { DownloadStatusAction.perform(for: track, status: status) },
+            onPick: {}
+        )
+    }
+
     private func trackRow(_ track: AlbumTrack, index: Int) -> AlbumTrackRow {
         let active = activeRequest(for: track)
         let local = localTrack(for: track)
@@ -297,20 +529,67 @@ struct AlbumDetailView: View {
             guard let local = local else { return false }
             return downloads.isDownloaded(local.id) || network.isConnected
         }()
+        let canPick = local == nil
+            && active == nil
+            && (track.state == "dudoso" || track.state == "no_encontrado")
+            && !(track.candidates ?? []).isEmpty
+        let resultText = albumResultStatuses[track.track_id]
+        let pickerBadge = resultBadge(for: resultText)
 
         return AlbumTrackRow(
             index: index,
-            track: track,
-            localTrack: local,
+            trackNumber: track.track_number,
+            title: track.title,
+            artistText: track.displayArtist,
+            durationSeconds: track.durationSeconds,
+            stateBadge: stateBadge(for: track.state),
+            resultBadge: pickerBadge,
             status: rowStatus,
-            hasActiveRequest: active != nil,
-            resultStatus: albumResultStatuses[track.track_id],
-            isWorking: isEnqueueing,
+            isSearching: track.state == "buscando" && rowStatus == nil,
             canPlay: canPlay,
+            isWorking: isEnqueueing,
+            showsPickButton: canPick,
+            menuTrack: nil,
+            configuration: configuration,
             onPlay: { play(track) },
             onAction: { handleDownloadAction(for: track) },
             onPick: { pickerTrack = track }
         )
+    }
+
+    private func stateBadge(for state: String) -> AlbumTrackBadge? {
+        switch state {
+        case "buscando":
+            return AlbumTrackBadge(text: "Buscando fuente…", color: .secondary)
+        case "dudoso":
+            return AlbumTrackBadge(text: "Dudoso", color: .orange)
+        case "no_encontrado":
+            return AlbumTrackBadge(text: "No encontrado", color: Color.appError)
+        default:
+            return nil
+        }
+    }
+
+    private func resultBadge(for resultStatus: String?) -> AlbumTrackBadge? {
+        guard let resultStatus = resultStatus else { return nil }
+        switch resultStatus {
+        case "queued":
+            return AlbumTrackBadge(text: "En cola", color: Color.appAccent)
+        case "already_queued":
+            return AlbumTrackBadge(text: "Ya en cola", color: Color.appAccent)
+        case "already_in_library":
+            return AlbumTrackBadge(text: "En biblioteca", color: .secondary)
+        case "pending":
+            return AlbumTrackBadge(text: "Pendiente", color: .secondary)
+        case "needs_review":
+            return AlbumTrackBadge(text: "Necesita elegir fuente", color: .orange)
+        case "no_candidate":
+            return AlbumTrackBadge(text: "Sin resultado", color: Color.appError)
+        case "invalid":
+            return AlbumTrackBadge(text: "Inválido", color: Color.appError)
+        default:
+            return nil
+        }
     }
 
     // MARK: - Estado y resolución local
@@ -321,12 +600,19 @@ struct AlbumDetailView: View {
             .folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)
     }
 
+    private var searchCollectionID: Int {
+        if case .search(let collection) = source {
+            return collection.collection_id
+        }
+        return 0
+    }
+
     private func activeRequest(for track: AlbumTrack) -> YouTubeRequest? {
         if let chosen = track.chosen, let request = youTubeDownloads.request(for: chosen) {
             return request
         }
         return youTubeDownloads.requests.values.first { request in
-            request.albumCollectionID == collection.collection_id
+            request.albumCollectionID == searchCollectionID
                 && request.albumTrackID == track.track_id
         }
     }
@@ -406,6 +692,17 @@ struct AlbumDetailView: View {
         )
     }
 
+    private func playLocal(_ track: Track) {
+        let queue = playableTracks
+        guard let startIndex = queue.firstIndex(where: { $0.id == track.id }) else { return }
+        player.play(
+            tracks: queue,
+            startAt: startIndex,
+            configuration: configuration,
+            title: albumInfo.name
+        )
+    }
+
     private func makeSearchItem(for track: AlbumTrack, videoID: String) -> SearchItem {
         let candidate = track.candidates?.first { $0.video_id == videoID }
         let durationSeconds = candidate?.duration_seconds.map { Double($0) } ?? track.durationSeconds
@@ -477,6 +774,9 @@ struct AlbumDetailView: View {
     }
 
     private var playableTracks: [Track] {
+        if isLibraryMode {
+            return localPlayableTracks
+        }
         var seen = Set<String>()
         var result: [Track] = []
         for track in tracks {
@@ -489,6 +789,10 @@ struct AlbumDetailView: View {
     }
 
     private var allTracksDownloadedToPhone: Bool {
+        if isLibraryMode {
+            guard !localTracks.isEmpty else { return false }
+            return localTracks.allSatisfy { downloads.isDownloaded($0.id) }
+        }
         guard !tracks.isEmpty else { return false }
         return tracks.allSatisfy { track in
             guard let local = localTrack(for: track) else { return false }
@@ -497,18 +801,35 @@ struct AlbumDetailView: View {
     }
 
     private var hasAnyPhoneDownload: Bool {
-        playableTracks.contains { downloads.isDownloaded($0.id) }
+        if isLibraryMode {
+            return localTracks.contains { downloads.isDownloaded($0.id) }
+        }
+        return playableTracks.contains { downloads.isDownloaded($0.id) }
     }
 
     // MARK: - Acciones de descarga
 
     private func handleHeaderDownload() {
+        if isLibraryMode {
+            downloadAllLocalToPhone()
+            return
+        }
         // Baja el álbum completo: lo que ya está en la PC pasa al iPhone y lo
         // que todavía falta se encola en la PC (que después lo pasa solo).
         downloadAllToPhone()
         if !isAlbumInLibrary {
             downloadMissing()
         }
+    }
+
+    private func downloadAllLocalToPhone() {
+        for track in localTracks where !downloads.isDownloaded(track.id) {
+            downloads.startDownload(track: track, manual: true)
+        }
+    }
+
+    private func deleteLocalDownloads() {
+        downloads.deleteDownloads(for: localTracks.map { $0.id })
     }
 
     private func downloadAllToPhone() {
@@ -598,7 +919,7 @@ struct AlbumDetailView: View {
         Task {
             do {
                 let response = try await APIClient(configuration: configuration)
-                    .downloadAlbumMissing(collectionID: collection.collection_id)
+                    .downloadAlbumMissing(collectionID: searchCollectionID)
                 await MainActor.run {
                     isEnqueueing = false
                     applyDownloadResults(response.results)
@@ -625,7 +946,7 @@ struct AlbumDetailView: View {
             do {
                 let response = try await APIClient(configuration: configuration)
                     .downloadAlbumSelection(
-                        collectionID: collection.collection_id,
+                        collectionID: searchCollectionID,
                         tracks: [(trackID: track.track_id, videoID: videoID)]
                     )
                 await MainActor.run {
@@ -675,7 +996,7 @@ struct AlbumDetailView: View {
             channel: candidate?.channel ?? track.artist ?? albumInfo.artist,
             thumbnailURL: candidate?.thumbnail_url,
             durationSeconds: durationSeconds,
-            collectionID: collection.collection_id,
+            collectionID: searchCollectionID,
             trackID: track.track_id,
             libraryTrackID: track.library_track_id
         )
@@ -722,7 +1043,7 @@ struct AlbumDetailView: View {
         await MainActor.run { errorMessage = nil }
 
         do {
-            var response = try await client.fetchAlbum(collectionID: collection.collection_id)
+            var response = try await client.fetchAlbum(collectionID: searchCollectionID)
             if Task.isCancelled { return }
             await MainActor.run {
                 detail = response
@@ -732,7 +1053,7 @@ struct AlbumDetailView: View {
             while response.matching.done == false && !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 1_500_000_000)
                 if Task.isCancelled { return }
-                response = try await client.fetchAlbum(collectionID: collection.collection_id)
+                response = try await client.fetchAlbum(collectionID: searchCollectionID)
                 if Task.isCancelled { return }
                 await MainActor.run {
                     detail = response
@@ -754,82 +1075,67 @@ struct AlbumDetailView: View {
             }
         }
     }
+@MainActor
+    private func loadLocalArtworkColor() async {
+        guard let track = localCoverTrack else {
+            artworkColor = nil
+            return
+        }
+        let color = await CoverCache.shared.averageColor(
+            for: track,
+            size: 600,
+            configuration: configuration
+        )
+        guard !Task.isCancelled else { return }
+        artworkColor = color
+    }
+}
+
+private struct AlbumTrackBadge {
+    let text: String
+    let color: Color
 }
 
 private struct AlbumTrackRow: View {
     let index: Int
-    let track: AlbumTrack
-    let localTrack: Track?
+    let trackNumber: Int?
+    let title: String
+    let artistText: String
+    let durationSeconds: Double?
+    let stateBadge: AlbumTrackBadge?
+    let resultBadge: AlbumTrackBadge?
     let status: TrackDownloadStatus?
-    let hasActiveRequest: Bool
-    let resultStatus: String?
-    let isWorking: Bool
+    let isSearching: Bool
     let canPlay: Bool
+    let isWorking: Bool
+    let showsPickButton: Bool
+    let menuTrack: Track?
+    let configuration: ServerConfiguration
     let onPlay: () -> Void
     let onAction: () -> Void
     let onPick: () -> Void
 
-    private var stateLabel: (text: String, color: Color)? {
-        switch track.state {
-        case "buscando":
-            return ("Buscando fuente…", .secondary)
-        case "dudoso":
-            return ("Dudoso", .orange)
-        case "no_encontrado":
-            return ("No encontrado", Color.appError)
-        default:
-            return nil
-        }
-    }
-
-    private var resultLabel: (text: String, color: Color)? {
-        guard let resultStatus = resultStatus else { return nil }
-        switch resultStatus {
-        case "queued":
-            return ("En cola", Color.appAccent)
-        case "already_queued":
-            return ("Ya en cola", Color.appAccent)
-        case "already_in_library":
-            return ("En biblioteca", .secondary)
-        case "pending":
-            return ("Pendiente", .secondary)
-        case "needs_review":
-            return ("Necesita elegir fuente", .orange)
-        case "no_candidate":
-            return ("Sin resultado", Color.appError)
-        case "invalid":
-            return ("Inválido", Color.appError)
-        default:
-            return nil
-        }
-    }
-
-    private var canPickCandidate: Bool {
-        localTrack == nil
-            && !hasActiveRequest
-            && (track.state == "dudoso" || track.state == "no_encontrado")
-            && !(track.candidates ?? []).isEmpty
-    }
+    @State private var showAddToList = false
 
     var body: some View {
         HStack(spacing: 10) {
             Button(action: onPlay) {
                 HStack(spacing: 10) {
-                    Text("\(track.track_number ?? index + 1)")
+                    Text("\(trackNumber ?? index + 1)")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                         .monospacedDigit()
                         .frame(width: 22, alignment: .trailing)
 
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(track.title)
+                        Text(title)
                             .font(.body)
                             .foregroundStyle(.white)
                             .lineLimit(2)
 
                         HStack(spacing: 6) {
-                            Text(track.displayArtist)
-                            if let duration = track.durationSeconds {
+                            Text(artistText)
+                            if let duration = durationSeconds {
                                 Text("·")
                                 Text(duration.formattedDuration)
                                     .monospacedDigit()
@@ -848,17 +1154,41 @@ private struct AlbumTrackRow: View {
             }
             .buttonStyle(.plain)
             .disabled(!canPlay)
-            .accessibilityLabel("Reproducir \(track.title)")
+            .accessibilityLabel("Reproducir \(title)")
 
             trailingControl
+
+            if let menuTrack = menuTrack {
+                Menu {
+                    Button {
+                        showAddToList = true
+                    } label: {
+                        Label("Agregar a playlist", systemImage: "text.badge.plus")
+                    }
+                    Divider()
+                    TrackDownloadMenuItems(track: menuTrack)
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(.white.opacity(0.8))
+                        .frame(width: 32, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel("Opciones de \(title)")
+            }
         }
         .padding(.vertical, 4)
+        .sheet(isPresented: $showAddToList) {
+            if let menuTrack = menuTrack {
+                AddToListSheet(track: menuTrack, configuration: configuration)
+            }
+        }
     }
 
     @ViewBuilder
     private var badges: some View {
-        let state = stateLabel
-        let result = resultLabel
+        let state = stateBadge
+        let result = resultBadge
         if state != nil || result != nil {
             HStack(spacing: 6) {
                 if let state = state {
@@ -884,7 +1214,7 @@ private struct AlbumTrackRow: View {
 
     @ViewBuilder
     private var trailingControl: some View {
-        if track.state == "buscando" && status == nil {
+        if isSearching {
             ProgressView()
                 .progressViewStyle(.circular)
                 .tint(Color.appAccent)
@@ -894,7 +1224,7 @@ private struct AlbumTrackRow: View {
                 onAction()
             }
             .disabled(isWorking)
-        } else if canPickCandidate {
+        } else if showsPickButton {
             Button {
                 onPick()
             } label: {
@@ -905,7 +1235,7 @@ private struct AlbumTrackRow: View {
             }
             .buttonStyle(.plain)
             .disabled(isWorking)
-            .accessibilityLabel("Elegir fuente para \(track.title)")
+            .accessibilityLabel("Elegir fuente para \(title)")
         }
     }
 }
