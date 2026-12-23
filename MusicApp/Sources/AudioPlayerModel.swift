@@ -12,7 +12,7 @@ final class AudioPlayerModel: ObservableObject {
         case error(String)
     }
 
-    enum RepeatMode: Equatable {
+    enum RepeatMode: String, Codable {
         case off
         case all
         case one
@@ -20,7 +20,7 @@ final class AudioPlayerModel: ObservableObject {
 
     @Published private(set) var state: PlaybackState = .idle
     @Published private(set) var currentTrack: Track?
-    @Published private(set) var queue: [Track] = []
+    @Published private(set) var entries: [QueueEntry] = []
     @Published private(set) var currentIndex: Int?
     @Published private(set) var shuffleEnabled = false
     @Published private(set) var repeatMode: RepeatMode = .off
@@ -36,32 +36,34 @@ final class AudioPlayerModel: ObservableObject {
         return false
     }
 
-    var hasNext: Bool {
-        guard let position = orderPosition, !order.isEmpty else { return false }
-        if position + 1 < order.count { return true }
-        return repeatMode == .all
-    }
-
-    var hasPrevious: Bool {
-        guard let position = orderPosition, !order.isEmpty else { return false }
-        if position > 0 { return true }
-        return repeatMode == .all
+    var upcomingEntries: [QueueEntry] {
+        guard let index = currentIndex, entries.indices.contains(index) else { return [] }
+        return Array(entries.dropFirst(index + 1))
     }
 
     /// Temas que siguen después del actual según el orden efectivo (aleatorio incluido).
     var upcomingTracks: [Track] {
-        upcomingIndices.compactMap { queue.indices.contains($0) ? queue[$0] : nil }
+        upcomingEntries.map { $0.track }
     }
 
-    private var upcomingIndices: [Int] {
-        guard let position = orderPosition, !order.isEmpty else { return [] }
-        return Array(order.dropFirst(position + 1))
+    var hasManualUpcoming: Bool {
+        upcomingEntries.contains { $0.isManual }
     }
 
-    func playFromUpcoming(at upcomingIndex: Int) {
-        let indices = upcomingIndices
-        guard indices.indices.contains(upcomingIndex) else { return }
-        loadTrack(at: indices[upcomingIndex])
+    var hasNext: Bool {
+        guard let index = currentIndex, entries.indices.contains(index) else { return false }
+        if index + 1 < entries.count, firstPlayableIndex(in: (index + 1)..<entries.count) != nil {
+            return true
+        }
+        return repeatMode == .all && firstPlayableIndex(in: 0..<entries.count) != nil
+    }
+
+    var hasPrevious: Bool {
+        guard let index = currentIndex, entries.indices.contains(index) else { return false }
+        if index > 0, lastPlayableIndex(in: 0..<index) != nil {
+            return true
+        }
+        return repeatMode == .all && lastPlayableIndex(in: 0..<entries.count) != nil
     }
 
     private var configuration: ServerConfiguration?
@@ -75,11 +77,18 @@ final class AudioPlayerModel: ObservableObject {
     private var currentArtwork: UIImage?
     private var artworkTask: Task<Void, Never>?
 
-    /// Índices de `queue` en el orden efectivo (normal o aleatorio).
-    private var order: [Int] = []
-    private var orderPosition: Int?
+    /// Orden original del contexto (álbum/playlist) para restaurar el orden al apagar aleatorio.
+    private var contextEntries: [QueueEntry] = []
+    private var pendingAutoplay = true
+    private var pendingRestorePosition: Double = 0
+    private var didRestorePersistedQueue = false
+    private var persistTick = 0
 
-    init() {}
+    private let persistedQueueKey = "player.queueState"
+
+    init() {
+        loadPersistedQueue()
+    }
 
     deinit {
         artworkTask?.cancel()
@@ -98,13 +107,40 @@ final class AudioPlayerModel: ObservableObject {
         title: String? = nil
     ) {
         guard tracks.indices.contains(index) else { return }
+        guard TrackAvailability.isPlayable(tracks[index]) else { return }
+
+        let playableOffsets = tracks.indices.filter { TrackAvailability.isPlayable(tracks[$0]) }
+        guard let start = playableOffsets.firstIndex(of: index) else { return }
+        let playableTracks = playableOffsets.map { tracks[$0] }
+
         self.configuration = configuration
+        didRestorePersistedQueue = true
         let trimmedTitle = title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         queueTitle = trimmedTitle.isEmpty ? "Reproduciendo" : trimmedTitle
-        queue = tracks
-        currentIndex = index
-        rebuildOrder(keepingCurrent: true)
-        loadTrack(at: index)
+
+        let preservedManual = pendingManualEntries()
+        let newContextEntries = playableTracks.map { QueueEntry(track: $0, isManual: false) }
+        contextEntries = newContextEntries
+        let currentEntry = newContextEntries[start]
+
+        let orderedContext: [QueueEntry]
+        let newCurrentIndex: Int
+        if shuffleEnabled {
+            var rest = newContextEntries.filter { $0.id != currentEntry.id }
+            rest.shuffle()
+            orderedContext = [currentEntry] + rest
+            newCurrentIndex = 0
+        } else {
+            orderedContext = newContextEntries
+            newCurrentIndex = start
+        }
+
+        var newEntries = orderedContext
+        newEntries.insert(contentsOf: preservedManual, at: newCurrentIndex + 1)
+        entries = newEntries
+        currentIndex = newCurrentIndex
+        currentTrack = currentEntry.track
+        loadTrack(at: newCurrentIndex)
     }
 
     func playShuffled(
@@ -112,15 +148,126 @@ final class AudioPlayerModel: ObservableObject {
         configuration: ServerConfiguration,
         title: String? = nil
     ) {
-        guard !tracks.isEmpty else { return }
+        let playableIndices = tracks.indices.filter { TrackAvailability.isPlayable(tracks[$0]) }
+        guard let randomIndex = playableIndices.randomElement() else { return }
         shuffleEnabled = true
-        let randomIndex = Int.random(in: tracks.indices)
         play(
             tracks: tracks,
             startAt: randomIndex,
             configuration: configuration,
             title: title
         )
+    }
+
+    func playNext(_ track: Track, configuration: ServerConfiguration) {
+        guard TrackAvailability.isPlayable(track) else { return }
+        self.configuration = configuration
+        didRestorePersistedQueue = true
+        let entry = QueueEntry(track: track, isManual: true)
+        guard let index = currentIndex,
+              entries.indices.contains(index),
+              currentTrack != nil else {
+            startSingleManual(entry)
+            return
+        }
+        entries.insert(entry, at: index + 1)
+        persistPlaybackState()
+        updateNowPlaying(rate: isPlaying ? 1.0 : 0)
+    }
+
+    func addToQueue(_ track: Track, configuration: ServerConfiguration) {
+        guard TrackAvailability.isPlayable(track) else { return }
+        self.configuration = configuration
+        didRestorePersistedQueue = true
+        let entry = QueueEntry(track: track, isManual: true)
+        guard let index = currentIndex,
+              entries.indices.contains(index),
+              currentTrack != nil else {
+            startSingleManual(entry)
+            return
+        }
+        // Lo agregado a mano va antes que el resto del álbum o playlist.
+        var insertion = index + 1
+        while insertion < entries.count && entries[insertion].isManual {
+            insertion += 1
+        }
+        entries.insert(entry, at: insertion)
+        persistPlaybackState()
+        updateNowPlaying(rate: isPlaying ? 1.0 : 0)
+    }
+
+    private func startSingleManual(_ entry: QueueEntry) {
+        contextEntries = []
+        entries = [entry]
+        currentIndex = 0
+        currentTrack = entry.track
+        queueTitle = "Reproduciendo"
+        loadTrack(at: 0)
+    }
+
+    func removeEntry(_ entry: QueueEntry) {
+        guard let index = entries.firstIndex(where: { $0.id == entry.id }),
+              let current = currentIndex else { return }
+        guard index > current else { return }
+        entries.remove(at: index)
+        if !entry.isManual {
+            contextEntries.removeAll { $0.id == entry.id }
+        }
+        persistPlaybackState()
+        updateNowPlaying(rate: isPlaying ? 1.0 : 0)
+    }
+
+    func clearManualQueue() {
+        let currentID = currentEntryID()
+        let filtered = entries.filter { !$0.isManual || $0.id == currentID }
+        guard filtered.count != entries.count else { return }
+        entries = filtered
+        if let currentID = currentID,
+           let index = entries.firstIndex(where: { $0.id == currentID }) {
+            currentIndex = index
+        }
+        persistPlaybackState()
+        updateNowPlaying(rate: isPlaying ? 1.0 : 0)
+    }
+
+    func moveUpcomingEntry(draggingID: UUID, over targetID: UUID) {
+        guard let current = currentIndex, entries.indices.contains(current) else { return }
+        let upcomingStart = current + 1
+        guard upcomingStart < entries.count else { return }
+        guard let from = entries[upcomingStart...].firstIndex(where: { $0.id == draggingID }),
+              let target = entries[upcomingStart...].firstIndex(where: { $0.id == targetID }),
+              from != target else { return }
+
+        let manualEnd = entries[upcomingStart...].prefix(while: { $0.isManual }).count + upcomingStart
+        let fromIsManual = from < manualEnd
+        let targetIsManual = target < manualEnd
+        let destination: Int
+        if fromIsManual != targetIsManual {
+            destination = fromIsManual ? manualEnd - 1 : manualEnd
+        } else {
+            destination = target
+        }
+        guard from != destination else { return }
+        let entry = entries.remove(at: from)
+        entries.insert(entry, at: destination)
+        if !entry.isManual {
+            contextEntries = entries.filter { !$0.isManual }
+        }
+        persistPlaybackState()
+        updateNowPlaying(rate: isPlaying ? 1.0 : 0)
+    }
+
+    func playEntry(id: UUID) {
+        guard let index = entries.firstIndex(where: { $0.id == id }) else { return }
+        guard index != currentIndex else { return }
+        loadTrack(at: index)
+    }
+
+    func playFromUpcoming(at upcomingIndex: Int) {
+        guard let current = currentIndex else { return }
+        let upcoming = upcomingEntries
+        guard upcoming.indices.contains(upcomingIndex) else { return }
+        loadTrack(at: current + 1 + upcomingIndex)
     }
 
     func togglePlayPause() {
@@ -139,18 +286,19 @@ final class AudioPlayerModel: ObservableObject {
         guard isPlaying else { return }
         state = .paused
         updateNowPlaying(rate: 0)
+        persistPlaybackState()
     }
 
     func resume() {
         if case .error = state {
             if let index = currentIndex {
-                loadTrack(at: index)
+                loadTrack(at: index, startPosition: pendingRestorePosition)
             }
             return
         }
         guard let player = player else {
             if let index = currentIndex {
-                loadTrack(at: index)
+                loadTrack(at: index, startPosition: pendingRestorePosition)
             }
             return
         }
@@ -163,6 +311,7 @@ final class AudioPlayerModel: ObservableObject {
         player.play()
         state = .playing
         updateNowPlaying(rate: 1.0)
+        persistPlaybackState()
     }
 
     // MARK: - Aleatorio y repetir
@@ -174,7 +323,8 @@ final class AudioPlayerModel: ObservableObject {
     func setShuffleEnabled(_ enabled: Bool) {
         guard shuffleEnabled != enabled else { return }
         shuffleEnabled = enabled
-        rebuildOrder(keepingCurrent: true)
+        rebuildOrderForShuffle()
+        persistPlaybackState()
         updateNowPlaying(rate: isPlaying ? 1.0 : 0)
     }
 
@@ -192,58 +342,60 @@ final class AudioPlayerModel: ObservableObject {
     func setRepeatMode(_ mode: RepeatMode) {
         guard repeatMode != mode else { return }
         repeatMode = mode
+        persistPlaybackState()
         updateNowPlaying(rate: isPlaying ? 1.0 : 0)
     }
 
-    private func rebuildOrder(keepingCurrent: Bool) {
-        guard !queue.isEmpty else {
-            order = []
-            orderPosition = nil
+    private func rebuildOrderForShuffle() {
+        guard let index = currentIndex, entries.indices.contains(index) else { return }
+        let currentEntry = entries[index]
+        let pendingManual = entries.dropFirst(index + 1).filter { $0.isManual }
+        if shuffleEnabled {
+            let contextWithoutCurrent = contextEntries.filter { $0.id != currentEntry.id }
+            entries = [currentEntry] + pendingManual + contextWithoutCurrent.shuffled()
+            currentIndex = 0
             return
         }
-        let allIndices = Array(queue.indices)
-        if shuffleEnabled {
-            if keepingCurrent,
-               let current = currentIndex,
-               allIndices.contains(current) {
-                var rest = allIndices.filter { $0 != current }
-                rest.shuffle()
-                order = [current] + rest
-                orderPosition = 0
-            } else {
-                order = allIndices.shuffled()
-                if let current = currentIndex {
-                    orderPosition = order.firstIndex(of: current)
-                } else {
-                    orderPosition = nil
-                }
+        if currentEntry.isManual {
+            let before = Array(entries.prefix(index))
+            let playedContextIDs = Set(before.filter { !$0.isManual }.map { $0.id })
+            let remainingContext = contextEntries.filter {
+                !playedContextIDs.contains($0.id) && $0.id != currentEntry.id
             }
+            entries = before + [currentEntry] + pendingManual + remainingContext
+            currentIndex = before.count
+            return
+        }
+        var rebuilt = contextEntries
+        if let currentPosition = rebuilt.firstIndex(where: { $0.id == currentEntry.id }) {
+            rebuilt.insert(contentsOf: pendingManual, at: currentPosition + 1)
+            entries = rebuilt
+            currentIndex = currentPosition
         } else {
-            order = allIndices
-            if let current = currentIndex {
-                orderPosition = order.firstIndex(of: current)
-            } else {
-                orderPosition = nil
-            }
+            entries = [currentEntry] + pendingManual + contextEntries.filter { $0.id != currentEntry.id }
+            currentIndex = 0
         }
     }
 
     // MARK: - Controles
 
     func next() {
-        guard let position = orderPosition, order.indices.contains(position) else { return }
-        if position + 1 < order.count {
-            loadTrack(at: order[position + 1])
-        } else if repeatMode == .all, let first = order.first {
+        guard let index = currentIndex, entries.indices.contains(index) else { return }
+        if index + 1 < entries.count,
+           let nextIndex = firstPlayableIndex(in: (index + 1)..<entries.count) {
+            loadTrack(at: nextIndex)
+        } else if repeatMode == .all,
+                  let first = firstPlayableIndex(in: 0..<entries.count) {
             loadTrack(at: first)
         }
     }
 
     func previous() {
-        guard let position = orderPosition, order.indices.contains(position) else { return }
-        if position > 0 {
-            loadTrack(at: order[position - 1])
-        } else if repeatMode == .all, let last = order.last {
+        guard let index = currentIndex, entries.indices.contains(index) else { return }
+        if index > 0, let previousIndex = lastPlayableIndex(in: 0..<index) {
+            loadTrack(at: previousIndex)
+        } else if repeatMode == .all,
+                  let last = lastPlayableIndex(in: 0..<entries.count) {
             loadTrack(at: last)
         } else {
             seek(to: 0)
@@ -254,6 +406,7 @@ final class AudioPlayerModel: ObservableObject {
         guard let player = player else { return }
         let upper = playback.duration > 0 ? playback.duration : seconds
         let clamped = min(max(seconds, 0), upper)
+        pendingRestorePosition = clamped
         playback.setTime(clamped)
         let time = CMTime(seconds: clamped, preferredTimescale: 600)
         player.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
@@ -261,28 +414,56 @@ final class AudioPlayerModel: ObservableObject {
                 guard let self = self else { return }
                 self.playback.setTime(clamped)
                 self.updateNowPlaying(rate: self.isPlaying ? 1.0 : 0)
+                self.persistPlaybackState()
             }
         }
     }
 
+    private func firstPlayableIndex(in range: Range<Int>) -> Int? {
+        for index in range where entries.indices.contains(index) {
+            if TrackAvailability.isPlayable(entries[index].track) {
+                return index
+            }
+        }
+        return nil
+    }
+
+    private func lastPlayableIndex(in range: Range<Int>) -> Int? {
+        for index in range.reversed() where entries.indices.contains(index) {
+            if TrackAvailability.isPlayable(entries[index].track) {
+                return index
+            }
+        }
+        return nil
+    }
+
     // MARK: - Carga de tema
 
-    private func loadTrack(at index: Int) {
-        guard queue.indices.contains(index), let configuration = configuration else { return }
-        let track = queue[index]
+    private func loadTrack(
+        at index: Int,
+        startPosition: Double = 0,
+        autoplay: Bool = true,
+        recordHistory: Bool = true,
+        persist: Bool = true
+    ) {
+        guard entries.indices.contains(index), let configuration = configuration else { return }
+        let entry = entries[index]
+        let track = entry.track
+        guard TrackAvailability.isPlayable(track) else { return }
 
         cleanupPlayer()
         artworkTask?.cancel()
         artworkTask = nil
         currentArtwork = nil
         currentTrack = track
-        PlayHistory.shared.record(track)
-        currentIndex = index
-        if let position = order.firstIndex(of: index) {
-            orderPosition = position
+        if recordHistory {
+            PlayHistory.shared.record(track)
         }
-        playback.reset(time: 0, duration: track.duration_seconds ?? 0)
-        state = .loading
+        currentIndex = index
+        pendingRestorePosition = max(0, startPosition)
+        pendingAutoplay = autoplay
+        playback.reset(time: max(0, startPosition), duration: track.duration_seconds ?? 0)
+        state = autoplay ? .loading : .paused
 
         let url: URL
         if let localURL = DownloadsManager.shared.localAudioURL(for: track.id) {
@@ -293,14 +474,19 @@ final class AudioPlayerModel: ObservableObject {
         } else {
             state = .error("Sin conexión. Este tema no está descargado.")
             updateNowPlaying(rate: 0)
+            if persist {
+                persistPlaybackState()
+            }
             return
         }
 
-        do {
-            try configureAudioSession()
-        } catch {
-            state = .error("No se pudo activar el audio: \(error.localizedDescription)")
-            return
+        if autoplay {
+            do {
+                try configureAudioSession()
+            } catch {
+                state = .error("No se pudo activar el audio: \(error.localizedDescription)")
+                return
+            }
         }
 
         let item = AVPlayerItem(url: url)
@@ -314,22 +500,31 @@ final class AudioPlayerModel: ObservableObject {
                     if itemDuration.isFinite && itemDuration > 0 {
                         self.playback.setDuration(itemDuration)
                     }
-                    self.state = .playing
-                    self.updateNowPlaying(rate: 1.0)
+                    if self.pendingAutoplay {
+                        self.state = .playing
+                        self.updateNowPlaying(rate: 1.0)
+                    } else {
+                        self.state = .paused
+                        self.updateNowPlaying(rate: 0)
+                    }
                 case .failed:
                     let detail = observedItem.error?.localizedDescription ?? "error desconocido"
                     self.state = .error("No se pudo reproducir: \(detail)")
                     self.updateNowPlaying(rate: 0)
                 case .unknown:
-                    self.state = .loading
+                    self.state = self.pendingAutoplay ? .loading : .paused
                 @unknown default:
-                    self.state = .loading
+                    self.state = self.pendingAutoplay ? .loading : .paused
                 }
             }
         }
 
         let newPlayer = AVPlayer(playerItem: item)
         player = newPlayer
+        if startPosition > 0 {
+            let time = CMTime(seconds: startPosition, preferredTimescale: 600)
+            newPlayer.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero)
+        }
 
         timeObserver = newPlayer.addPeriodicTimeObserver(
             forInterval: CMTime(seconds: 0.25, preferredTimescale: 600),
@@ -338,9 +533,15 @@ final class AudioPlayerModel: ObservableObject {
             guard let self = self else { return }
             if time.seconds.isFinite && time.seconds >= 0 {
                 self.playback.updateTime(time.seconds)
+                self.pendingRestorePosition = time.seconds
             }
             if let itemDuration = self.currentItem?.duration.seconds, itemDuration.isFinite, itemDuration > 0 {
                 self.playback.setDuration(itemDuration)
+            }
+            self.persistTick += 1
+            if self.persistTick >= 8 {
+                self.persistTick = 0
+                self.persistPlaybackState()
             }
         }
 
@@ -354,9 +555,14 @@ final class AudioPlayerModel: ObservableObject {
         }
 
         configureRemoteCommandsIfNeeded()
-        newPlayer.play()
-        updateNowPlaying(rate: 1.0)
+        if autoplay {
+            newPlayer.play()
+        }
+        updateNowPlaying(rate: autoplay ? 1.0 : 0)
         loadArtwork(for: track, configuration: configuration)
+        if persist {
+            persistPlaybackState()
+        }
     }
 
     private func handlePlaybackEnded() {
@@ -364,24 +570,33 @@ final class AudioPlayerModel: ObservableObject {
         case .one:
             replayCurrentTrack()
         case .all:
-            guard let position = orderPosition, !order.isEmpty else {
+            guard let index = currentIndex, entries.indices.contains(index) else {
                 finishPlayback()
                 return
             }
-            let nextPosition = position + 1 < order.count ? position + 1 : 0
-            loadTrack(at: order[nextPosition])
+            if index + 1 < entries.count,
+               let nextIndex = firstPlayableIndex(in: (index + 1)..<entries.count) {
+                loadTrack(at: nextIndex)
+            } else if let first = firstPlayableIndex(in: 0..<entries.count) {
+                loadTrack(at: first)
+            } else {
+                finishPlayback()
+            }
         case .off:
-            guard let position = orderPosition, position + 1 < order.count else {
+            guard let index = currentIndex,
+                  index + 1 < entries.count,
+                  let nextIndex = firstPlayableIndex(in: (index + 1)..<entries.count) else {
                 finishPlayback()
                 return
             }
-            loadTrack(at: order[position + 1])
+            loadTrack(at: nextIndex)
         }
     }
 
     private func replayCurrentTrack() {
         guard let player = player else { return }
         playback.setTime(0)
+        pendingRestorePosition = 0
         player.seek(to: .zero, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] finished in
             DispatchQueue.main.async {
                 guard let self = self else { return }
@@ -395,6 +610,7 @@ final class AudioPlayerModel: ObservableObject {
                     self.player?.play()
                     self.state = .playing
                     self.updateNowPlaying(rate: 1.0)
+                    self.persistPlaybackState()
                 }
             }
         }
@@ -408,6 +624,7 @@ final class AudioPlayerModel: ObservableObject {
             playback.setTime(playback.duration)
         }
         updateNowPlaying(rate: 0)
+        persistPlaybackState()
     }
 
     private func loadArtwork(for track: Track, configuration: ServerConfiguration) {
@@ -443,6 +660,157 @@ final class AudioPlayerModel: ObservableObject {
         let session = AVAudioSession.sharedInstance()
         try session.setCategory(.playback, mode: .default, options: [])
         try session.setActive(true, options: [])
+    }
+
+    // MARK: - Persistencia de la cola
+
+    private func pendingManualEntries() -> [QueueEntry] {
+        let manual: [QueueEntry]
+        if let index = currentIndex, entries.indices.contains(index) {
+            manual = Array(entries.dropFirst(index + 1).filter { $0.isManual })
+        } else {
+            manual = entries.filter { $0.isManual }
+        }
+        return manual.filter { TrackAvailability.isPlayable($0.track) }
+    }
+
+    private func isAvailableForRestore(_ track: Track) -> Bool {
+        if DownloadsManager.shared.isDownloaded(track.id) { return true }
+        guard NetworkMonitor.shared.isConnected else { return false }
+        let catalog = LocalCatalog.shared
+        if catalog.hasCatalog && catalog.track(id: track.id) == nil {
+            return false
+        }
+        return true
+    }
+
+    private func currentEntryID() -> UUID? {
+        guard let index = currentIndex, entries.indices.contains(index) else { return nil }
+        return entries[index].id
+    }
+
+    func persistPlaybackState() {
+        guard let currentID = currentEntryID() else {
+            UserDefaults.standard.removeObject(forKey: persistedQueueKey)
+            return
+        }
+        let saved = PersistedQueueState(
+            entries: entries,
+            contextEntries: contextEntries,
+            currentEntryID: currentID,
+            position: playback.currentTime,
+            title: queueTitle,
+            shuffleEnabled: shuffleEnabled,
+            repeatMode: repeatMode
+        )
+        guard let data = try? JSONEncoder().encode(saved) else { return }
+        UserDefaults.standard.set(data, forKey: persistedQueueKey)
+    }
+
+    private func loadPersistedQueue() {
+        guard let data = UserDefaults.standard.data(forKey: persistedQueueKey),
+              let saved = try? JSONDecoder().decode(PersistedQueueState.self, from: data),
+              !saved.entries.isEmpty else {
+            return
+        }
+        entries = saved.entries
+        contextEntries = saved.contextEntries.isEmpty
+            ? entries.filter { !$0.isManual }
+            : saved.contextEntries
+        if let currentID = saved.currentEntryID,
+           let index = entries.firstIndex(where: { $0.id == currentID }) {
+            currentIndex = index
+            let entry = entries[index]
+            currentTrack = entry.track
+            let savedPosition = max(0, saved.position)
+            pendingRestorePosition = savedPosition
+            playback.reset(time: savedPosition, duration: entry.track.duration_seconds ?? 0)
+            state = .paused
+        } else {
+            currentIndex = nil
+            currentTrack = nil
+            state = .idle
+        }
+        queueTitle = saved.title.isEmpty ? "Reproduciendo" : saved.title
+        shuffleEnabled = saved.shuffleEnabled
+        repeatMode = saved.repeatMode
+    }
+
+    /// Prepara la cola guardada en pausa y saltea los temas que ya no están disponibles.
+    func restorePersistedQueue(configuration: ServerConfiguration) {
+        guard !didRestorePersistedQueue else { return }
+        didRestorePersistedQueue = true
+        self.configuration = configuration
+        guard !entries.isEmpty else { return }
+
+        let savedPosition = pendingRestorePosition
+        let originalEntries = entries
+        let originalIndex = currentIndex
+        let originalCurrentID = currentEntryIDWith(entries: originalEntries, index: originalIndex)
+        let playableEntries = originalEntries.filter { isAvailableForRestore($0.track) }
+
+        guard !playableEntries.isEmpty else {
+            entries = []
+            contextEntries = []
+            currentIndex = nil
+            currentTrack = nil
+            state = .idle
+            pendingRestorePosition = 0
+            persistPlaybackState()
+            return
+        }
+
+        let playableContext = contextEntries.filter { isAvailableForRestore($0.track) }
+        contextEntries = playableContext.isEmpty
+            ? playableEntries.filter { !$0.isManual }
+            : playableContext
+
+        var targetEntry: QueueEntry?
+        if let originalIndex = originalIndex, originalEntries.indices.contains(originalIndex) {
+            let same = originalCurrentID.flatMap { currentID in
+                playableEntries.first(where: { $0.id == currentID })
+            }
+            if let same = same {
+                targetEntry = same
+            } else if let next = originalEntries.dropFirst(originalIndex + 1).first(where: {
+                isAvailableForRestore($0.track)
+            }) {
+                targetEntry = next
+            } else if let previous = originalEntries[..<originalIndex].reversed().first(where: {
+                isAvailableForRestore($0.track)
+            }) {
+                targetEntry = previous
+            }
+        }
+        if targetEntry == nil {
+            targetEntry = playableEntries.first
+        }
+        entries = playableEntries
+        guard let target = targetEntry,
+              let targetIndex = playableEntries.firstIndex(where: { $0.id == target.id }) else {
+            return
+        }
+        let isSameTrack: Bool
+        if let originalCurrentID = originalCurrentID {
+            isSameTrack = target.id == originalCurrentID
+        } else {
+            isSameTrack = false
+        }
+        let startPosition = isSameTrack ? savedPosition : 0
+        pendingRestorePosition = startPosition
+        loadTrack(
+            at: targetIndex,
+            startPosition: startPosition,
+            autoplay: false,
+            recordHistory: false,
+            persist: true
+        )
+        state = .paused
+    }
+
+    private func currentEntryIDWith(entries: [QueueEntry], index: Int?) -> UUID? {
+        guard let index = index, entries.indices.contains(index) else { return nil }
+        return entries[index].id
     }
 
     // MARK: - Pantalla bloqueada
@@ -557,9 +925,9 @@ final class AudioPlayerModel: ObservableObject {
         if let artwork = currentArtwork {
             info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: artwork.size) { _ in artwork }
         }
-        if let position = orderPosition, !order.isEmpty {
-            info[MPNowPlayingInfoPropertyPlaybackQueueIndex] = position
-            info[MPNowPlayingInfoPropertyPlaybackQueueCount] = order.count
+        if let index = currentIndex, entries.indices.contains(index) {
+            info[MPNowPlayingInfoPropertyPlaybackQueueIndex] = index
+            info[MPNowPlayingInfoPropertyPlaybackQueueCount] = entries.count
         }
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
     }
