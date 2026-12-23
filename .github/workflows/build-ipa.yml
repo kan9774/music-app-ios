@@ -2,7 +2,7 @@ name: Build unsigned IPA
 
 on:
   push:
-    branches: [main, fase2-app, ui-spotify, fase3-app, listas-app, pulido, buscar-descargar, explorar-rio]
+    branches: [main, fase2-app, ui-spotify, fase3-app, listas-app, pulido, buscar-descargar]
   workflow_dispatch:
 
 permissions:
