@@ -46,6 +46,10 @@ final class AppSession: ObservableObject {
         serverInfo?.capabilities?.albums == true
     }
 
+    var exploreEnabled: Bool {
+        serverInfo?.capabilities?.explore == true
+    }
+
     func refreshServerInfo() async {
         guard let configuration = configuration else { return }
         do {
