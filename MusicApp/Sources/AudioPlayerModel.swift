@@ -81,6 +81,7 @@ final class AudioPlayerModel: ObservableObject {
     private var contextEntries: [QueueEntry] = []
     private var pendingAutoplay = true
     private var pendingRestorePosition: Double = 0
+    private var pendingInitialSeek: Double?
     private var didRestorePersistedQueue = false
     private var persistTick = 0
 
@@ -234,10 +235,14 @@ final class AudioPlayerModel: ObservableObject {
         guard let current = currentIndex, entries.indices.contains(current) else { return }
         let upcomingStart = current + 1
         guard upcomingStart < entries.count else { return }
-        guard let from = entries[upcomingStart...].firstIndex(where: { $0.id == draggingID }),
-              let target = entries[upcomingStart...].firstIndex(where: { $0.id == targetID }),
-              from != target else { return }
+        guard let fromOffset = entries[upcomingStart...].firstIndex(where: { $0.id == draggingID }),
+              let targetOffset = entries[upcomingStart...].firstIndex(where: { $0.id == targetID }),
+              fromOffset != targetOffset else { return }
 
+        let from = upcomingStart + fromOffset
+        let target = upcomingStart + targetOffset
+        // Los temas manuales van antes que el resto del contexto en la
+        // sección "A continuación".
         let manualEnd = entries[upcomingStart...].prefix(while: { $0.isManual }).count + upcomingStart
         let fromIsManual = from < manualEnd
         let targetIsManual = target < manualEnd
@@ -407,6 +412,7 @@ final class AudioPlayerModel: ObservableObject {
         let upper = playback.duration > 0 ? playback.duration : seconds
         let clamped = min(max(seconds, 0), upper)
         pendingRestorePosition = clamped
+        pendingInitialSeek = nil
         playback.setTime(clamped)
         let time = CMTime(seconds: clamped, preferredTimescale: 600)
         player.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
@@ -461,6 +467,7 @@ final class AudioPlayerModel: ObservableObject {
         }
         currentIndex = index
         pendingRestorePosition = max(0, startPosition)
+        pendingInitialSeek = startPosition > 0 ? startPosition : nil
         pendingAutoplay = autoplay
         playback.reset(time: max(0, startPosition), duration: track.duration_seconds ?? 0)
         state = autoplay ? .loading : .paused
@@ -500,6 +507,11 @@ final class AudioPlayerModel: ObservableObject {
                     if itemDuration.isFinite && itemDuration > 0 {
                         self.playback.setDuration(itemDuration)
                     }
+                    if let seekPosition = self.pendingInitialSeek {
+                        self.pendingInitialSeek = nil
+                        let time = CMTime(seconds: seekPosition, preferredTimescale: 600)
+                        self.player?.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero)
+                    }
                     if self.pendingAutoplay {
                         self.state = .playing
                         self.updateNowPlaying(rate: 1.0)
@@ -532,8 +544,10 @@ final class AudioPlayerModel: ObservableObject {
         ) { [weak self] time in
             guard let self = self else { return }
             if time.seconds.isFinite && time.seconds >= 0 {
-                self.playback.updateTime(time.seconds)
-                self.pendingRestorePosition = time.seconds
+                if self.isPlaying || time.seconds > 0 || self.playback.currentTime == 0 {
+                    self.playback.updateTime(time.seconds)
+                    self.pendingRestorePosition = time.seconds
+                }
             }
             if let itemDuration = self.currentItem?.duration.seconds, itemDuration.isFinite, itemDuration > 0 {
                 self.playback.setDuration(itemDuration)
@@ -651,6 +665,7 @@ final class AudioPlayerModel: ObservableObject {
             player.removeTimeObserver(timeObserver)
         }
         timeObserver = nil
+        pendingInitialSeek = nil
         player?.pause()
         player = nil
         currentItem = nil

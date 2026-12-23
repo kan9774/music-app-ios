@@ -521,8 +521,16 @@ private struct QueueEntryDropDelegate: DropDelegate {
         player.moveUpcomingEntry(draggingID: draggingID, over: targetEntry.id)
     }
 
+    func dropExited(info: DropInfo) {
+        // La posición se decide al entrar; al salir solo se limpia el estado.
+    }
+
     func dropUpdated(info: DropInfo) -> DropProposal? {
         DropProposal(operation: .move)
+    }
+
+    func validateDrop(info: DropInfo) -> Bool {
+        true
     }
 
     func performDrop(info: DropInfo) -> Bool {
