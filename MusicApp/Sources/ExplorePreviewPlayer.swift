@@ -85,11 +85,14 @@ final class ExplorePreviewPlayer: ObservableObject {
         timeObserver = player.addPeriodicTimeObserver(
             forInterval: CMTime(seconds: 0.25, preferredTimescale: 600),
             queue: .main
-        ) { [weak self] time in
+        ) { [weak self, weak item] time in
             guard let self = self, !self.isLoading else { return }
             let seconds = time.seconds
             guard seconds.isFinite, seconds >= self.startSeconds + 30.0 else { return }
-            self.stop()
+            DispatchQueue.main.async { [weak self, weak item] in
+                guard let self = self, let item = item, self.item === item else { return }
+                self.stop()
+            }
         }
 
         endObserver = NotificationCenter.default.addObserver(
