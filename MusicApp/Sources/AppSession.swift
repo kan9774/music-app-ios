@@ -42,6 +42,10 @@ final class AppSession: ObservableObject {
         serverInfo?.capabilities?.youtube == true
     }
 
+    var albumsEnabled: Bool {
+        serverInfo?.capabilities?.albums == true
+    }
+
     func refreshServerInfo() async {
         guard let configuration = configuration else { return }
         do {
