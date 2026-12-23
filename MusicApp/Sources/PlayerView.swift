@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct PlayerView: View {
     @ObservedObject var player: AudioPlayerModel
@@ -166,6 +167,17 @@ struct PlayerView: View {
 
             Spacer(minLength: 4)
 
+            Button {
+                showQueue = true
+            } label: {
+                Image(systemName: "list.bullet")
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 40, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Cola")
+
             Menu {
                 Button {
                     showQueue = true
@@ -329,6 +341,7 @@ struct QueueSheet: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var downloads = DownloadsManager.shared
     @ObservedObject private var network = NetworkMonitor.shared
+    @State private var draggingID: UUID?
 
     private func canPlay(_ track: Track) -> Bool {
         downloads.isDownloaded(track.id) || network.isConnected
@@ -338,58 +351,73 @@ struct QueueSheet: View {
         NavigationView {
             ZStack {
                 AppBackground()
-                let upcoming = player.upcomingTracks
-                if upcoming.isEmpty {
-                    Text("No hay más temas en la cola.")
-                        .foregroundStyle(.secondary)
-                } else {
-                    List {
-                        ForEach(Array(upcoming.enumerated()), id: \.offset) { index, track in
-                            Button {
-                                player.playFromUpcoming(at: index)
-                            } label: {
-                                HStack(spacing: 12) {
-                                    CoverImage(
-                                        track: track,
-                                        pixelSize: 96,
-                                        displaySize: 48,
-                                        configuration: configuration
-                                    )
-                                    .cornerRadius(6)
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(track.title)
-                                            .font(.body)
-                                            .foregroundStyle(.white)
-                                            .lineLimit(1)
-                                        Text(track.displayArtist)
-                                            .font(.subheadline)
-                                            .foregroundStyle(.secondary)
-                                            .lineLimit(1)
-                                    }
-                                    Spacer(minLength: 8)
-                                    if downloads.isDownloaded(track.id) {
-                                        Image(systemName: "checkmark.circle.fill")
-                                            .font(.subheadline)
-                                            .foregroundStyle(Color.appAccent)
-                                    }
-                                    Image(systemName: "line.3.horizontal")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                }
-                                .padding(.vertical, 4)
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .disabled(!canPlay(track))
-                            .opacity(canPlay(track) ? 1 : 0.45)
-                            .listRowBackground(Color.clear)
+                List {
+                    Section {
+                        if let track = player.currentTrack {
+                            currentRow(track)
+                                .listRowBackground(Color.clear)
+                        } else {
+                            Text("No hay ningún tema reproduciendo.")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .listRowBackground(Color.clear)
                         }
+                    } header: {
+                        Text("Sonando")
                     }
-                    .listStyle(.plain)
-                    .scrollContentBackground(.hidden)
+
+                    Section {
+                        let upcoming = player.upcomingEntries
+                        if upcoming.isEmpty {
+                            Text("No hay más temas en la cola.")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .listRowBackground(Color.clear)
+                        } else {
+                            ForEach(upcoming) { entry in
+                                upcomingRow(entry)
+                                    .listRowBackground(Color.clear)
+                                    .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                                        Button(role: .destructive) {
+                                            player.removeEntry(entry)
+                                        } label: {
+                                            Label("Quitar", systemImage: "trash")
+                                        }
+                                    }
+                                    .onDrag {
+                                        draggingID = entry.id
+                                        return NSItemProvider(object: entry.id.uuidString as NSString)
+                                    }
+                                    .onDrop(
+                                        of: [UTType.text],
+                                        delegate: QueueEntryDropDelegate(
+                                            targetEntry: entry,
+                                            player: player,
+                                            draggingID: $draggingID
+                                        )
+                                    )
+                            }
+                        }
+                    } header: {
+                        HStack {
+                            Text("A continuación")
+                            Spacer()
+                            if player.hasManualUpcoming {
+                                Button(role: .destructive) {
+                                    player.clearManualQueue()
+                                } label: {
+                                    Text("Vaciar cola")
+                                        .font(.caption.weight(.semibold))
+                                }
+                            }
+                        }
+                        .textCase(nil)
+                    }
                 }
+                .listStyle(.plain)
+                .scrollContentBackground(.hidden)
             }
-            .navigationTitle("Próximos temas")
+            .navigationTitle("Cola")
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(Color.appBackground, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
@@ -404,6 +432,102 @@ struct QueueSheet: View {
         }
         .navigationViewStyle(.stack)
         .preferredColorScheme(.dark)
+    }
+
+    private func currentRow(_ track: Track) -> some View {
+        HStack(spacing: 12) {
+            CoverImage(
+                track: track,
+                pixelSize: 96,
+                displaySize: 48,
+                configuration: configuration
+            )
+            .cornerRadius(6)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(track.title)
+                    .font(.body.weight(.medium))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                Text(track.displayArtist)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 8)
+            Image(systemName: "waveform")
+                .font(.subheadline)
+                .foregroundStyle(Color.appAccent)
+        }
+        .padding(.vertical, 4)
+    }
+
+    private func upcomingRow(_ entry: QueueEntry) -> some View {
+        let track = entry.track
+        let playable = canPlay(track)
+        return Button {
+            player.playEntry(id: entry.id)
+        } label: {
+            HStack(spacing: 12) {
+                CoverImage(
+                    track: track,
+                    pixelSize: 96,
+                    displaySize: 48,
+                    configuration: configuration
+                )
+                .cornerRadius(6)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(track.title)
+                        .font(.body)
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                    HStack(spacing: 6) {
+                        Text(track.displayArtist)
+                            .lineLimit(1)
+                        if entry.isManual {
+                            Text("En cola")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(Color.appAccent)
+                        }
+                    }
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 8)
+                if downloads.isDownloaded(track.id) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.subheadline)
+                        .foregroundStyle(Color.appAccent)
+                }
+                Image(systemName: "line.3.horizontal")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.vertical, 4)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!playable)
+        .opacity(playable ? 1 : 0.45)
+    }
+}
+
+private struct QueueEntryDropDelegate: DropDelegate {
+    let targetEntry: QueueEntry
+    let player: AudioPlayerModel
+    @Binding var draggingID: UUID?
+
+    func dropEntered(info: DropInfo) {
+        guard let draggingID = draggingID, draggingID != targetEntry.id else { return }
+        player.moveUpcomingEntry(draggingID: draggingID, over: targetEntry.id)
+    }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        DropProposal(operation: .move)
+    }
+
+    func performDrop(info: DropInfo) -> Bool {
+        draggingID = nil
+        return true
     }
 }
 
