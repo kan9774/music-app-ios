@@ -9,6 +9,7 @@ struct HomeTabView: View {
     let onOpenSettings: () -> Void
     @ObservedObject private var catalog = LocalCatalog.shared
     @ObservedObject private var history = PlayHistory.shared
+    @ObservedObject private var taste = TasteStore.shared
 
     init(
         configuration: ServerConfiguration,
@@ -32,6 +33,10 @@ struct HomeTabView: View {
         !history.tracks.isEmpty
     }
 
+    private var localMixes: [LocalMix] {
+        LocalMixBuilder.build(library: catalog.tracks, taste: taste.tracks)
+    }
+
     var body: some View {
         NavigationView {
             ZStack {
@@ -39,6 +44,7 @@ struct HomeTabView: View {
 
                 ScrollView {
                     VStack(alignment: .leading, spacing: 24) {
+                        mixesSection
                         listenNowSection
                         listsSection
                         albumsSection
@@ -62,6 +68,36 @@ struct HomeTabView: View {
         }
         .navigationViewStyle(.stack)
         .tabPlayerInset(player: player, configuration: configuration, onOpenPlayer: onOpenPlayer)
+    }
+
+    @ViewBuilder
+    private var mixesSection: some View {
+        let mixes = localMixes
+        if !mixes.isEmpty {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Tus mezclas")
+                    .font(.title2.bold())
+                    .foregroundStyle(.white)
+
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(alignment: .top, spacing: 14) {
+                        ForEach(mixes) { mix in
+                            NavigationLink {
+                                LocalMixDetailView(
+                                    mix: mix,
+                                    configuration: configuration,
+                                    player: player
+                                )
+                            } label: {
+                                LocalMixCard(mix: mix)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.vertical, 2)
+                }
+            }
+        }
     }
 
     @ViewBuilder
@@ -478,5 +514,186 @@ struct HomeListCard: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+    }
+}
+
+// MARK: - Mezclas de Inicio
+
+struct LocalMixCard: View {
+    let mix: LocalMix
+
+    private let cardSize: CGFloat = 160
+
+    private var colors: [Color] {
+        if mix.id.hasPrefix("genero-") {
+            return [Color(hex: 0x2E83FF), Color(hex: 0x0D2B57)]
+        }
+        if mix.id == "hace-rato" {
+            return [Color(hex: 0x7A3FC7), Color(hex: 0x2A114A)]
+        }
+        return [Color(hex: 0xFF5522), Color(hex: 0x5A1600)]
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ZStack(alignment: .topTrailing) {
+                LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
+
+                Image(systemName: mix.systemImage)
+                    .font(.system(size: 58, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.16))
+                    .padding(14)
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Spacer(minLength: 0)
+                    Text(mix.title)
+                        .font(.headline.weight(.bold))
+                        .foregroundStyle(.white)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                    Text("\(mix.tracks.count) \(mix.tracks.count == 1 ? "tema" : "temas")")
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(.white.opacity(0.8))
+                }
+                .padding(12)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+            }
+            .frame(width: cardSize, height: cardSize)
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .stroke(Color.appLine, lineWidth: 1)
+            )
+
+            Text(mix.subtitle)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+                .multilineTextAlignment(.leading)
+                .frame(width: cardSize, alignment: .leading)
+        }
+        .contentShape(Rectangle())
+    }
+}
+
+struct LocalMixDetailView: View {
+    @EnvironmentObject private var theme: ThemeStore
+    let mix: LocalMix
+    let configuration: ServerConfiguration
+    @ObservedObject var player: AudioPlayerModel
+    @ObservedObject private var catalog = LocalCatalog.shared
+
+    private var tracks: [Track] {
+        mix.tracks.map { catalog.track(id: $0.id) ?? $0 }
+    }
+
+    private var colors: [Color] {
+        if mix.id.hasPrefix("genero-") {
+            return [Color(hex: 0x2E83FF), Color(hex: 0x0D2B57)]
+        }
+        if mix.id == "hace-rato" {
+            return [Color(hex: 0x7A3FC7), Color(hex: 0x2A114A)]
+        }
+        return [Color(hex: 0xFF5522), Color(hex: 0x5A1600)]
+    }
+
+    var body: some View {
+        ZStack {
+            AppBackground()
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    header
+                    playButton
+
+                    VStack(spacing: 0) {
+                        ForEach(Array(tracks.enumerated()), id: \.element.id) { index, track in
+                            ListenNowRow(
+                                track: track,
+                                configuration: configuration,
+                                onTap: {
+                                    player.play(
+                                        tracks: tracks,
+                                        startAt: index,
+                                        configuration: configuration,
+                                        title: mix.title
+                                    )
+                                },
+                                onRemove: nil,
+                                onPlayNext: {
+                                    player.playNext(track, configuration: configuration)
+                                },
+                                onAddToQueue: {
+                                    player.addToQueue(track, configuration: configuration)
+                                }
+                            )
+                            if index < tracks.count - 1 {
+                                Divider()
+                                    .overlay(Color.appLine)
+                            }
+                        }
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+                .padding(.bottom, 24)
+            }
+        }
+        .navigationTitle(mix.title)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(Color.appBackground, for: .navigationBar)
+        .toolbarBackground(.visible, for: .navigationBar)
+        .toolbarColorScheme(.dark, for: .navigationBar)
+    }
+
+    private var header: some View {
+        ZStack(alignment: .topTrailing) {
+            LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
+
+            Image(systemName: mix.systemImage)
+                .font(.system(size: 96, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.15))
+                .padding(18)
+
+            VStack(alignment: .leading, spacing: 6) {
+                Spacer(minLength: 0)
+                Text(mix.title)
+                    .font(.title2.bold())
+                    .foregroundStyle(.white)
+                    .lineLimit(3)
+                Text(mix.subtitle)
+                    .font(.subheadline)
+                    .foregroundStyle(.white.opacity(0.82))
+                    .lineLimit(3)
+                Text("\(tracks.count) \(tracks.count == 1 ? "tema" : "temas")")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.white.opacity(0.72))
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, minHeight: 170, alignment: .bottomLeading)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(Color.appLine, lineWidth: 1)
+        )
+    }
+
+    private var playButton: some View {
+        Button {
+            guard !tracks.isEmpty else { return }
+            player.play(
+                tracks: tracks,
+                startAt: 0,
+                configuration: configuration,
+                title: mix.title
+            )
+        } label: {
+            Label("Reproducir", systemImage: "play.fill")
+                .font(.subheadline.weight(.semibold))
+                .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(CompactButtonStyle())
+        .disabled(tracks.isEmpty)
     }
 }

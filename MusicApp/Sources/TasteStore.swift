@@ -17,6 +17,11 @@ struct TrackTaste: Codable, Equatable, Identifiable {
     var playCount: Int
     var skipCount: Int
     var lastActivityAt: Date?
+    /// Última reproducción completa contada (70 % del tema). Se separa de
+    /// `lastActivityAt` porque un salteo también actualiza la actividad, pero
+    /// no debería hacer que un tema parezca escuchado recientemente.
+    var lastPlayedAt: Date?
+    var lastSkippedAt: Date?
 
     init(track: Track) {
         id = Self.stableKey(for: track)
@@ -29,6 +34,18 @@ struct TrackTaste: Codable, Equatable, Identifiable {
         playCount = 0
         skipCount = 0
         lastActivityAt = nil
+        lastPlayedAt = nil
+        lastSkippedAt = nil
+    }
+
+    /// Fecha de la última escucha. Los archivos viejos de `taste.json` no
+    /// tienen `lastPlayedAt`: si el tema tiene reproducciones se usa
+    /// `lastActivityAt` como aproximación.
+    var lastPlayedDate: Date? {
+        if let lastPlayedAt = lastPlayedAt {
+            return lastPlayedAt
+        }
+        return playCount > 0 ? lastActivityAt : nil
     }
 
     static func stableKey(for track: Track) -> String {
@@ -181,6 +198,7 @@ final class TasteStore: ObservableObject {
         mutate(track) { entry in
             entry.playCount += 1
             entry.lastActivityAt = date
+            entry.lastPlayedAt = date
         }
     }
 
@@ -188,6 +206,7 @@ final class TasteStore: ObservableObject {
         mutate(track) { entry in
             entry.skipCount += 1
             entry.lastActivityAt = date
+            entry.lastSkippedAt = date
         }
     }
 
