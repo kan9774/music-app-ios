@@ -85,7 +85,7 @@ struct LyricsCardView: View {
         .padding(16)
         .background(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(Color.white.opacity(0.10))
+                .fill(Color.appSurface)
         )
     }
 }
@@ -113,7 +113,7 @@ struct LyricsView: View {
                 colors: [
                     artworkColor ?? Color.appBackground,
                     Color.appBackground,
-                    Color.black
+                    Color.appBackground
                 ],
                 startPoint: .top,
                 endPoint: .bottom

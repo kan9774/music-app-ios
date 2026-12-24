@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct LikeButton: View {
+    @EnvironmentObject private var theme: ThemeStore
     let track: Track
     var iconSize: CGFloat = 20
     var width: CGFloat = 36
@@ -14,7 +15,7 @@ struct LikeButton: View {
         } label: {
             Image(systemName: liked ? "heart.fill" : "heart")
                 .font(.system(size: iconSize, weight: .semibold))
-                .foregroundStyle(liked ? Color.appAccent : Color.white.opacity(0.85))
+                .foregroundStyle(liked ? theme.accent.color : Color.white.opacity(0.85))
                 .frame(width: width, height: height)
                 .contentShape(Rectangle())
         }

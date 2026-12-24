@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct ListDetailView: View {
+    @EnvironmentObject private var theme: ThemeStore
     let userList: UserList
     let configuration: ServerConfiguration
     @ObservedObject var player: AudioPlayerModel
@@ -158,7 +159,7 @@ struct ListDetailView: View {
             } label: {
                 Image(systemName: allTracksDownloaded ? "checkmark.circle.fill" : "arrow.down.circle")
                     .font(.title3)
-                    .foregroundStyle(allTracksDownloaded ? Color.appAccent : Color.white.opacity(0.9))
+                    .foregroundStyle(allTracksDownloaded ? Color.appSuccess : Color.white.opacity(0.9))
                     .frame(width: 36, height: 44)
             }
             .buttonStyle(.plain)

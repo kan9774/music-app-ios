@@ -2,6 +2,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct PlayerView: View {
+    @EnvironmentObject private var theme: ThemeStore
     @ObservedObject var player: AudioPlayerModel
     let configuration: ServerConfiguration
     @Environment(\.dismiss) private var dismiss
@@ -23,7 +24,7 @@ struct PlayerView: View {
                 colors: [
                     artworkColor ?? Color.appBackground,
                     Color.appBackground,
-                    Color.black
+                    Color.appBackground
                 ],
                 startPoint: .top,
                 endPoint: .bottom
@@ -45,7 +46,7 @@ struct PlayerView: View {
                                 configuration: configuration
                             )
                             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                            .shadow(color: .black.opacity(0.45), radius: 18, y: 10)
+                            .shadow(color: Color.appShadow, radius: 18, y: 10)
                             .padding(.top, 4)
 
                             HStack(alignment: .top, spacing: 10) {
@@ -102,7 +103,7 @@ struct PlayerView: View {
                                 .padding(.horizontal, 18)
                                 .padding(.vertical, 10)
                                 .background(
-                                    Capsule().fill(Color.white.opacity(0.12))
+                                    Capsule().fill(Color.appSurfaceElevated)
                                 )
                             }
                             .accessibilityLabel("Cola")
@@ -222,7 +223,7 @@ struct PlayerView: View {
             } label: {
                 Image(systemName: "shuffle")
                     .font(.title3)
-                    .foregroundStyle(player.shuffleEnabled ? Color.appAccent : Color.white.opacity(0.7))
+                    .foregroundStyle(player.shuffleEnabled ? theme.accent.color : Color.white.opacity(0.7))
             }
             .accessibilityLabel("Aleatorio")
 
@@ -241,16 +242,16 @@ struct PlayerView: View {
             } label: {
                 if case .loading = player.state {
                     ProgressView()
-                        .tint(Color.appBackground)
+                        .tint(Color.appOnAccent)
                         .frame(width: 68, height: 68)
-                        .background(Color.white)
+                        .background(theme.accent.color)
                         .clipShape(Circle())
                 } else {
                     Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
                         .font(.system(size: 28, weight: .semibold))
-                        .foregroundStyle(Color.appBackground)
+                        .foregroundStyle(Color.appOnAccent)
                         .frame(width: 68, height: 68)
-                        .background(Color.white)
+                        .background(theme.accent.color)
                         .clipShape(Circle())
                 }
             }
@@ -271,7 +272,7 @@ struct PlayerView: View {
             } label: {
                 Image(systemName: player.repeatMode == .one ? "repeat.1" : "repeat")
                     .font(.title3)
-                    .foregroundStyle(player.repeatMode == .off ? Color.white.opacity(0.7) : Color.appAccent)
+                    .foregroundStyle(player.repeatMode == .off ? Color.white.opacity(0.7) : theme.accent.color)
             }
             .accessibilityLabel("Repetir")
         }
@@ -309,6 +310,7 @@ struct PlaybackProgressSection: View {
 }
 
 struct ThinProgressBar: View {
+    @EnvironmentObject private var theme: ThemeStore
     let progress: Double
     let onSeek: (Double) -> Void
     @State private var isDragging = false
@@ -320,10 +322,10 @@ struct ThinProgressBar: View {
             let value = isDragging ? dragValue : min(max(progress, 0), 1)
             ZStack(alignment: .leading) {
                 Capsule()
-                    .fill(Color.white.opacity(0.22))
+                    .fill(Color.appTrack)
                     .frame(height: 4)
                 Capsule()
-                    .fill(Color.white)
+                    .fill(theme.accent.color)
                     .frame(width: width * CGFloat(value), height: 4)
             }
             .frame(maxHeight: .infinity, alignment: .center)
@@ -346,6 +348,7 @@ struct ThinProgressBar: View {
 }
 
 struct QueueSheet: View {
+    @EnvironmentObject private var theme: ThemeStore
     @ObservedObject var player: AudioPlayerModel
     let configuration: ServerConfiguration
     @Environment(\.dismiss) private var dismiss
@@ -466,7 +469,7 @@ struct QueueSheet: View {
             Spacer(minLength: 8)
             Image(systemName: "waveform")
                 .font(.subheadline)
-                .foregroundStyle(Color.appAccent)
+                .foregroundStyle(theme.accent.color)
         }
         .padding(.vertical, 4)
     }
@@ -496,7 +499,7 @@ struct QueueSheet: View {
                         if entry.isManual {
                             Text("En cola")
                                 .font(.caption2.weight(.semibold))
-                                .foregroundStyle(Color.appAccent)
+                                .foregroundStyle(theme.accent.color)
                         }
                     }
                     .font(.subheadline)
@@ -506,7 +509,7 @@ struct QueueSheet: View {
                 if downloads.isDownloaded(track.id) {
                     Image(systemName: "checkmark.circle.fill")
                         .font(.subheadline)
-                        .foregroundStyle(Color.appAccent)
+                        .foregroundStyle(Color.appSuccess)
                 }
                 Image(systemName: "line.3.horizontal")
                     .font(.caption)
@@ -550,6 +553,7 @@ private struct QueueEntryDropDelegate: DropDelegate {
 }
 
 struct MiniPlayerBar: View {
+    @EnvironmentObject private var theme: ThemeStore
     @ObservedObject var player: AudioPlayerModel
     let configuration: ServerConfiguration
     let onOpen: () -> Void
@@ -579,11 +583,11 @@ struct MiniPlayerBar: View {
                 } label: {
                     if case .loading = player.state {
                         ProgressView()
-                            .tint(.white)
+                            .tint(theme.accent.color)
                     } else {
                         Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
                             .font(.title2)
-                            .foregroundStyle(.white)
+                            .foregroundStyle(theme.accent.color)
                             .frame(width: 36, height: 36)
                     }
                 }

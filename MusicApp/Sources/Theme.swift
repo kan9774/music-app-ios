@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 
 /// Opciones de acento de la app. El orden es el que se muestra en Ajustes.
@@ -56,7 +57,6 @@ extension Color {
 
     // Fondo y superficies.
     static let appBackground = Color(hex: 0x0D0D0D)
-    static let appBackgroundDark = Color(hex: 0x0D0D0D)
     static let appSurface = Color(hex: 0x181818)
     static let appSurfaceElevated = Color(hex: 0x262626)
     /// Texto e íconos que van sobre el color de acento.
@@ -74,9 +74,6 @@ extension Color {
     /// Amarillo fijo para ⚠ (advertencias).
     static let appWarning = Color(hex: 0xFFD60A)
     static let appError = Color(hex: 0xF87171)
-
-    /// Acento por defecto; las vistas usan el acento del `ThemeStore`.
-    static let appAccent = AccentOption.coral.color
 
     /// Degradados de las tarjetas de Explorar (colores de portada, no de acento).
     static func exploreGenreGradient(for id: String) -> [Color] {

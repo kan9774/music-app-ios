@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct TrackRow: View {
+    @EnvironmentObject private var theme: ThemeStore
     let track: Track
     let configuration: ServerConfiguration
     let player: AudioPlayerModel
@@ -125,7 +126,7 @@ struct TrackRow: View {
                 } label: {
                     Label("Agregar a la cola", systemImage: "plus.circle")
                 }
-                .tint(Color.appAccent)
+                .tint(theme.accent.color)
             }
         }
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {

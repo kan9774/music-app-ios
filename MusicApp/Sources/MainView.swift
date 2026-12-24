@@ -2,6 +2,7 @@ import SwiftUI
 import UIKit
 
 struct MainView: View {
+    @EnvironmentObject private var theme: ThemeStore
     let configuration: ServerConfiguration
     @ObservedObject var session: AppSession
     @StateObject private var player = AudioPlayerModel()
@@ -23,8 +24,8 @@ struct MainView: View {
         _sync = StateObject(wrappedValue: SyncManager(configuration: configuration))
         let appearance = UITabBarAppearance()
         appearance.configureWithOpaqueBackground()
-        appearance.backgroundColor = UIColor(red: 14.0 / 255.0, green: 14.0 / 255.0, blue: 14.0 / 255.0, alpha: 1.0)
-        appearance.shadowColor = UIColor(white: 1.0, alpha: 0.14)
+        appearance.backgroundColor = UIColor(Color.appBackground)
+        appearance.shadowColor = UIColor(Color.appLine)
         UITabBar.appearance().standardAppearance = appearance
         UITabBar.appearance().scrollEdgeAppearance = appearance
         UITabBar.appearance().isTranslucent = false
@@ -91,7 +92,7 @@ struct MainView: View {
                 }
                 .tag(3)
         }
-        .tint(Color.appAccent)
+        .tint(theme.accent.color)
         .toolbarBackground(Color.appBackground, for: .tabBar)
         .toolbarBackground(.visible, for: .tabBar)
         .sheet(isPresented: $showPlayer) {

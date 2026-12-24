@@ -41,7 +41,7 @@ struct PlaylistCoverView: View {
     var body: some View {
         ZStack {
             RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                .fill(Color.white.opacity(0.08))
+                .fill(Color.appSurface)
 
             let shown = shownTracks
             if shown.isEmpty {

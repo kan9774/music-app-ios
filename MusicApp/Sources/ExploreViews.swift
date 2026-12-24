@@ -48,24 +48,7 @@ private struct ExploreGenreCard: View {
     let genre: ExploreGenre
 
     private var colors: [Color] {
-        switch genre.id {
-        case "rioplatense":
-            return [Color(red: 0.10, green: 0.44, blue: 0.62), Color(red: 0.03, green: 0.18, blue: 0.27)]
-        case "rock":
-            return [Color(red: 0.55, green: 0.15, blue: 0.16), Color(red: 0.22, green: 0.06, blue: 0.08)]
-        case "pop":
-            return [Color(red: 0.62, green: 0.21, blue: 0.48), Color(red: 0.25, green: 0.07, blue: 0.20)]
-        case "latina":
-            return [Color(red: 0.78, green: 0.36, blue: 0.08), Color(red: 0.31, green: 0.12, blue: 0.03)]
-        case "electronica":
-            return [Color(red: 0.19, green: 0.35, blue: 0.78), Color(red: 0.07, green: 0.12, blue: 0.32)]
-        case "urbana":
-            return [Color(red: 0.29, green: 0.29, blue: 0.34), Color(red: 0.10, green: 0.10, blue: 0.13)]
-        case "folclore":
-            return [Color(red: 0.30, green: 0.46, blue: 0.16), Color(red: 0.11, green: 0.18, blue: 0.06)]
-        default:
-            return [Color(red: 0.16, green: 0.38, blue: 0.38), Color(red: 0.06, green: 0.15, blue: 0.15)]
-        }
+        Color.exploreGenreGradient(for: genre.id)
     }
 
     private var subtitle: String {
@@ -95,7 +78,7 @@ private struct ExploreGenreCard: View {
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(Color.white.opacity(0.10), lineWidth: 1)
+                .stroke(Color.appLine, lineWidth: 1)
         )
     }
 }
@@ -162,7 +145,7 @@ private struct ExploreSubgenreCard: View {
         .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
         .background(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(Color.white.opacity(0.07))
+                .fill(Color.appSurface)
         )
         .overlay(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
@@ -172,6 +155,7 @@ private struct ExploreSubgenreCard: View {
 }
 
 struct ExploreResultsView: View {
+    @EnvironmentObject private var theme: ThemeStore
     let genre: ExploreGenre
     let subgenre: ExploreSubgenre
     let configuration: ServerConfiguration
@@ -235,11 +219,11 @@ struct ExploreResultsView: View {
                     } label: {
                         Text(option.rawValue)
                             .font(.footnote.weight(.semibold))
-                            .foregroundStyle(language == option ? Color.appBackground : Color.white)
+                            .foregroundStyle(language == option ? Color.appOnAccent : Color.white)
                             .padding(.horizontal, 14)
                             .padding(.vertical, 8)
                             .background(
-                                Capsule().fill(language == option ? Color.appAccent : Color.white.opacity(0.12))
+                                Capsule().fill(language == option ? theme.accent.color : Color.appSurfaceElevated)
                             )
                     }
                     .buttonStyle(.plain)
@@ -254,7 +238,7 @@ struct ExploreResultsView: View {
     private func previewErrorBanner(_ message: String) -> some View {
         HStack(spacing: 8) {
             Image(systemName: "exclamationmark.triangle.fill")
-                .foregroundStyle(Color.appError)
+                .foregroundStyle(Color.appWarning)
             Text(message)
                 .font(.footnote)
                 .foregroundStyle(Color.appError)
@@ -270,7 +254,7 @@ struct ExploreResultsView: View {
         if isLoading && items.isEmpty {
             VStack(spacing: 10) {
                 ProgressView()
-                    .tint(Color.appAccent)
+                    .tint(theme.accent.color)
                 Text("Buscando temas…")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
@@ -286,7 +270,7 @@ struct ExploreResultsView: View {
                     Task { await loadFirstPage() }
                 }
                 .font(.footnote.weight(.semibold))
-                .foregroundStyle(Color.appAccent)
+                .foregroundStyle(theme.accent.color)
                 .buttonStyle(.plain)
             }
             .padding(24)
@@ -326,7 +310,7 @@ struct ExploreResultsView: View {
                     HStack {
                         Spacer()
                         ProgressView()
-                            .tint(Color.appAccent)
+                            .tint(theme.accent.color)
                         Spacer()
                     }
                     .listRowBackground(Color.clear)
@@ -339,7 +323,7 @@ struct ExploreResultsView: View {
                             Task { await loadMore() }
                         }
                         .font(.footnote.weight(.semibold))
-                        .foregroundStyle(Color.appAccent)
+                        .foregroundStyle(theme.accent.color)
                         .buttonStyle(.plain)
                     }
                     .listRowBackground(Color.clear)
@@ -349,7 +333,7 @@ struct ExploreResultsView: View {
                     } label: {
                         Text("Cargar más resultados")
                             .font(.footnote.weight(.semibold))
-                            .foregroundStyle(Color.appAccent)
+                            .foregroundStyle(theme.accent.color)
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.plain)
@@ -470,6 +454,7 @@ struct ExploreResultsView: View {
 }
 
 private struct ExploreResultRow: View {
+    @EnvironmentObject private var theme: ThemeStore
     let item: SearchItem
     let configuration: ServerConfiguration
     @ObservedObject var preview: ExplorePreviewPlayer
@@ -500,11 +485,11 @@ private struct ExploreResultRow: View {
                 Group {
                     if isPreviewLoading {
                         ProgressView()
-                            .tint(Color.appAccent)
+                            .tint(theme.accent.color)
                     } else if isPreviewing {
                         Image(systemName: "stop.circle.fill")
                             .font(.title3)
-                            .foregroundStyle(Color.appAccent)
+                            .foregroundStyle(theme.accent.color)
                     } else {
                         Image(systemName: "play.circle")
                             .font(.title3)
@@ -604,7 +589,7 @@ private struct ExploreResultRow: View {
     private var thumbnailPlaceholder: some View {
         ZStack {
             RoundedRectangle(cornerRadius: 4, style: .continuous)
-                .fill(Color.white.opacity(0.08))
+                .fill(Color.appSurface)
             Image(systemName: "music.note")
                 .font(.body.weight(.semibold))
                 .foregroundStyle(.secondary)

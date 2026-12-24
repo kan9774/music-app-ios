@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct AddToListSheet: View {
+    @EnvironmentObject private var theme: ThemeStore
     let track: Track
     let configuration: ServerConfiguration
 
@@ -51,7 +52,7 @@ struct AddToListSheet: View {
                                         Spacer()
                                         if isWorking {
                                             ProgressView()
-                                                .tint(Color.appAccent)
+                                                .tint(theme.accent.color)
                                         }
                                     }
                                 }

@@ -239,6 +239,7 @@ enum DownloadStatusAction {
 }
 
 struct DownloadStatusControl: View {
+    @EnvironmentObject private var theme: ThemeStore
     let status: TrackDownloadStatus
     var showLabel: Bool = false
     let action: () -> Void
@@ -248,7 +249,7 @@ struct DownloadStatusControl: View {
         case .both:
             Image(systemName: "checkmark.circle.fill")
                 .font(.title3)
-                .foregroundStyle(Color.appAccent)
+                .foregroundStyle(Color.appSuccess)
                 .frame(minWidth: 32, minHeight: 44)
                 .accessibilityLabel("Descargado en el iPhone y en la PC")
         case .inProgress(let progress):
@@ -262,7 +263,7 @@ struct DownloadStatusControl: View {
                             .progressViewStyle(.circular)
                     }
                 }
-                .tint(Color.appAccent)
+                .tint(theme.accent.color)
                 .frame(minWidth: 32, minHeight: 44)
             }
             .buttonStyle(.plain)
@@ -315,7 +316,7 @@ struct DownloadStatusControl: View {
             Button(action: action) {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .font(.title3)
-                    .foregroundStyle(Color.appError)
+                    .foregroundStyle(Color.appWarning)
                     .frame(minWidth: 32, minHeight: 44)
             }
             .buttonStyle(.plain)

@@ -4,6 +4,7 @@ import SwiftUI
 /// barra de pestañas, sube con el teclado y avisa cuando está enfocada para
 /// ocultar el mini reproductor mientras se escribe.
 struct BottomSearchBar: View {
+    @EnvironmentObject private var theme: ThemeStore
     @Binding var text: String
     var placeholder: String = "Buscar canciones"
     var onFocusChange: (Bool) -> Void = { _ in }
@@ -19,7 +20,7 @@ struct BottomSearchBar: View {
                     cancelSearch()
                 }
                 .font(.subheadline.weight(.medium))
-                .foregroundStyle(Color.appAccent)
+                .foregroundStyle(theme.accent.color)
                 .buttonStyle(.plain)
                 .accessibilityLabel("Cancelar búsqueda")
             }
@@ -38,7 +39,7 @@ struct BottomSearchBar: View {
                 .foregroundStyle(.secondary)
             TextField(placeholder, text: $text)
                 .foregroundStyle(.white)
-                .tint(Color.appAccent)
+                .tint(theme.accent.color)
                 .textInputAutocapitalization(.never)
                 .disableAutocorrection(true)
                 .focused($focused)
@@ -61,7 +62,7 @@ struct BottomSearchBar: View {
         .padding(.vertical, 10)
         .background(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(Color.white.opacity(0.08))
+                .fill(Color.appSurface)
         )
         .overlay(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -80,6 +81,7 @@ struct BottomSearchBar: View {
 /// Barra de búsqueda superior para las pantallas que buscan en la PC.
 /// Mantiene el botón «Cancelar» y el teclado se cierra al desplazar la lista.
 struct TopSearchBar: View {
+    @EnvironmentObject private var theme: ThemeStore
     @Binding var text: String
     var placeholder: String = "Buscar canciones"
     var onFocusChange: (Bool) -> Void = { _ in }
@@ -95,7 +97,7 @@ struct TopSearchBar: View {
                     cancelSearch()
                 }
                 .font(.subheadline.weight(.medium))
-                .foregroundStyle(Color.appAccent)
+                .foregroundStyle(theme.accent.color)
                 .buttonStyle(.plain)
                 .accessibilityLabel("Cancelar búsqueda")
             }
@@ -114,7 +116,7 @@ struct TopSearchBar: View {
                 .foregroundStyle(.secondary)
             TextField(placeholder, text: $text)
                 .foregroundStyle(.white)
-                .tint(Color.appAccent)
+                .tint(theme.accent.color)
                 .textInputAutocapitalization(.never)
                 .disableAutocorrection(true)
                 .focused($focused)
@@ -137,7 +139,7 @@ struct TopSearchBar: View {
         .padding(.vertical, 10)
         .background(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(Color.white.opacity(0.08))
+                .fill(Color.appSurface)
         )
         .overlay(
             RoundedRectangle(cornerRadius: 10, style: .continuous)

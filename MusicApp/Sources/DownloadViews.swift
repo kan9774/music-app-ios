@@ -58,6 +58,7 @@ struct TrackDownloadMenuItems: View {
 }
 
 struct TrackDownloadButton: View {
+    @EnvironmentObject private var theme: ThemeStore
     let track: Track
     @ObservedObject private var downloads = DownloadsManager.shared
     @ObservedObject private var youTubeDownloads = YouTubeDownloadsManager.shared
@@ -71,14 +72,14 @@ struct TrackDownloadButton: View {
         case .both:
             Label("Descargado", systemImage: "checkmark.circle.fill")
                 .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Color.appAccent)
+                .foregroundStyle(Color.appSuccess)
         case .inLibraryOnly:
             Button {
                 DownloadStatusAction.perform(for: track, status: status)
             } label: {
                 Label("En la PC · Pasar al iPhone", systemImage: "arrow.triangle.2.circlepath")
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Color.appAccent)
+                    .foregroundStyle(theme.accent.color)
             }
             .buttonStyle(.plain)
         case .notInLibrary:
@@ -87,7 +88,7 @@ struct TrackDownloadButton: View {
             } label: {
                 Label("Descargar de YouTube", systemImage: "arrow.down.circle")
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Color.appAccent)
+                    .foregroundStyle(theme.accent.color)
             }
             .buttonStyle(.plain)
         case .pending:
@@ -114,7 +115,7 @@ struct TrackDownloadButton: View {
             } label: {
                 Label("Reintentar", systemImage: "exclamationmark.triangle.fill")
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Color.appError)
+                    .foregroundStyle(Color.appWarning)
             }
             .buttonStyle(.plain)
         }

@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct HomeTabView: View {
+    @EnvironmentObject private var theme: ThemeStore
     let configuration: ServerConfiguration
     @ObservedObject var player: AudioPlayerModel
     @ObservedObject var sync: SyncManager
@@ -72,7 +73,7 @@ struct HomeTabView: View {
 
             if listenNowTracks.isEmpty && sync.isSyncing {
                 ProgressView()
-                    .tint(Color.appAccent)
+                    .tint(theme.accent.color)
                     .frame(maxWidth: .infinity, alignment: .center)
                     .padding(.vertical, 12)
             } else if let error = sync.lastError, listenNowTracks.isEmpty {
@@ -135,7 +136,7 @@ struct HomeTabView: View {
 
             if catalog.lists.isEmpty && sync.isSyncing {
                 ProgressView()
-                    .tint(Color.appAccent)
+                    .tint(theme.accent.color)
                     .frame(maxWidth: .infinity, alignment: .center)
                     .padding(.vertical, 12)
             } else if let error = sync.lastError, catalog.lists.isEmpty {
@@ -227,6 +228,7 @@ struct HomeTabView: View {
 }
 
 struct ListenNowRow: View {
+    @EnvironmentObject private var theme: ThemeStore
     let track: Track
     let configuration: ServerConfiguration
     let onTap: () -> Void
@@ -253,7 +255,7 @@ struct ListenNowRow: View {
             if dragOffset > 0 {
                 Image(systemName: "plus.circle.fill")
                     .font(.title3)
-                    .foregroundStyle(Color.appAccent)
+                    .foregroundStyle(theme.accent.color)
                     .padding(.leading, 10)
                     .opacity(min(Double(dragOffset / 64), 1))
             }
@@ -393,7 +395,7 @@ struct HomeCollectionCard: View {
             VStack(alignment: .leading, spacing: 8) {
                 ZStack {
                     RoundedRectangle(cornerRadius: 8)
-                        .fill(Color.white.opacity(0.08))
+                        .fill(Color.appSurface)
                     if kind == .genre {
                         PlaylistCoverView(
                             tracks: collection.tracks,
