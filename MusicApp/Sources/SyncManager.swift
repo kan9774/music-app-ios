@@ -86,6 +86,7 @@ final class SyncManager: ObservableObject {
         snapshot.lists = listsResponse.items
         snapshot.listOrders = orders
         catalog.apply(snapshot)
+        TasteStore.shared.refreshMetadata(from: allTracks)
 
         let newTrackIDs = Set(allTracks.map { $0.id })
         let removedTracks = oldTrackIDs.subtracting(newTrackIDs)
@@ -157,6 +158,7 @@ final class SyncManager: ObservableObject {
         snapshot.lastSyncAt = Date()
         snapshot.sortTracks()
         catalog.apply(snapshot)
+        TasteStore.shared.refreshMetadata(from: snapshot.tracks)
 
         if !deletedTrackIDs.isEmpty {
             DownloadsManager.shared.handleServerDeletedTracks(deletedTrackIDs)

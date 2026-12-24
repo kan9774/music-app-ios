@@ -2,6 +2,7 @@ import SwiftUI
 
 enum LibrarySection: String, CaseIterable, Identifiable {
     case music = "Música"
+    case liked = "Tus me gusta"
     case playlists = "Playlists"
     case albums = "Álbumes"
     case artists = "Artistas"
@@ -18,7 +19,14 @@ struct LibraryTabView: View {
     let onOpenSettings: () -> Void
     @ObservedObject private var catalog = LocalCatalog.shared
     @ObservedObject private var downloads = DownloadsManager.shared
+    @ObservedObject private var taste = TasteStore.shared
     @State private var section: LibrarySection = .music
+
+    private var likedTracks: [Track] {
+        taste.likedEntries.map { entry in
+            catalog.track(id: entry.id) ?? entry.asTrack()
+        }
+    }
 
     private var albums: [CatalogCollection] {
         CatalogGrouping.albums(from: catalog.tracks)
@@ -97,6 +105,8 @@ struct LibraryTabView: View {
         switch section {
         case .music:
             musicContent
+        case .liked:
+            likedContent
         case .playlists:
             playlistsContent
         case .albums:
@@ -131,6 +141,31 @@ struct LibraryTabView: View {
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity)
                     .listRowBackground(Color.clear)
+            }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .refreshable {
+                await sync.sync(force: true)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var likedContent: some View {
+        if likedTracks.isEmpty {
+            emptyState(message: "Todavía no marcaste temas con ♥.", showSyncStatus: false)
+        } else {
+            List {
+                NavigationLink {
+                    LikedTracksView(configuration: configuration, player: player)
+                } label: {
+                    LikedTracksLibraryRow(
+                        tracks: likedTracks,
+                        subtitle: trackCountText(likedTracks.count),
+                        configuration: configuration
+                    )
+                }
+                .listRowBackground(Color.clear)
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)

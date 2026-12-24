@@ -236,6 +236,7 @@ struct ListenNowRow: View {
     @ObservedObject private var downloads = DownloadsManager.shared
     @ObservedObject private var youTubeDownloads = YouTubeDownloadsManager.shared
     @ObservedObject private var network = NetworkMonitor.shared
+    @ObservedObject private var taste = TasteStore.shared
     @State private var showAddToList = false
     @State private var dragOffset: CGFloat = 0
 
@@ -285,6 +286,15 @@ struct ListenNowRow: View {
                 }
 
                 Menu {
+                    Button {
+                        taste.toggleLike(track)
+                    } label: {
+                        Label(
+                            taste.isLiked(track.id) ? "Quitar de Me gusta" : "Me gusta",
+                            systemImage: taste.isLiked(track.id) ? "heart.fill" : "heart"
+                        )
+                    }
+                    Divider()
                     Button {
                         onPlayNext()
                     } label: {
