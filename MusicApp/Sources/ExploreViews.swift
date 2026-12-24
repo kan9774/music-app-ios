@@ -1,18 +1,41 @@
 import SwiftUI
 
 struct ExploreHomeView: View {
+    @EnvironmentObject private var theme: ThemeStore
     let configuration: ServerConfiguration
     @ObservedObject var player: AudioPlayerModel
     @ObservedObject var preview: ExplorePreviewPlayer
+    let mixesEnabled: Bool
+    @ObservedObject private var mixes = MixesStore.shared
 
     private let columns = [
         GridItem(.flexible(), spacing: 12),
         GridItem(.flexible(), spacing: 12)
     ]
 
+    init(
+        configuration: ServerConfiguration,
+        player: AudioPlayerModel,
+        preview: ExplorePreviewPlayer,
+        mixesEnabled: Bool
+    ) {
+        self.configuration = configuration
+        self.player = player
+        self.preview = preview
+        self.mixesEnabled = mixesEnabled
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
+                if mixesEnabled {
+                    mixesBlock
+                }
+
+                if let message = preview.errorMessage {
+                    previewErrorBanner(message)
+                }
+
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Explorá por género")
                         .font(.title3.weight(.bold))
@@ -41,6 +64,203 @@ struct ExploreHomeView: View {
             .padding(16)
         }
         .scrollDismissesKeyboard(.immediately)
+        .task(id: mixesEnabled) {
+            guard mixesEnabled else { return }
+            await mixes.load(configuration: configuration)
+        }
+        .onDisappear {
+            preview.stop()
+        }
+    }
+
+    @ViewBuilder
+    private var mixesBlock: some View {
+        if let snapshot = mixes.snapshot {
+            VStack(alignment: .leading, spacing: 14) {
+                if mixes.isRefreshing || mixes.isGenerating {
+                    HStack(spacing: 8) {
+                        ProgressView()
+                            .controlSize(.small)
+                            .tint(theme.accent.color)
+                        Text(mixes.isGenerating ? "Actualizando mixes…" : "Consultando mixes…")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                mixesSection(
+                    title: "Novedades para vos",
+                    systemImage: "sparkles",
+                    items: snapshot.novedades,
+                    emptyText: "Por ahora no hay temas nuevos de tus artistas."
+                )
+                mixesSection(
+                    title: "Para descubrir",
+                    systemImage: "safari",
+                    items: snapshot.descubrir,
+                    emptyText: "Por ahora no encontramos artistas nuevos para tus géneros."
+                )
+
+                if let message = mixes.errorMessage {
+                    mixesError(message)
+                }
+            }
+        } else if mixes.needsTaste {
+            mixesHint(
+                icon: "heart",
+                text: "Marcá ♥ o escuchá algunos temas y volvé para generar tus mixes."
+            )
+        } else if let message = mixes.errorMessage {
+            mixesError(message)
+        } else {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    ProgressView()
+                        .tint(theme.accent.color)
+                    Text(mixes.isGenerating ? "Generando mixes…" : "Buscando mixes…")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.white)
+                }
+                Text("La PC está preparando tus mixes. Podés seguir explorando por género mientras tanto.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(14)
+            .background(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(Color.appSurface)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .stroke(Color.appLine, lineWidth: 1)
+            )
+        }
+    }
+
+    private func mixesSection(
+        title: String,
+        systemImage: String,
+        items: [SearchItem],
+        emptyText: String
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 6) {
+                Image(systemName: systemImage)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(theme.accent.color)
+                Text(title)
+                    .font(.title3.weight(.bold))
+                    .foregroundStyle(.white)
+            }
+
+            if items.isEmpty {
+                Text(emptyText)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(14)
+                    .background(
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .fill(Color.appSurface)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .stroke(Color.appLine, lineWidth: 1)
+                    )
+            } else {
+                VStack(spacing: 0) {
+                    ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                        if index > 0 {
+                            Divider()
+                                .overlay(Color.appLine)
+                                .padding(.leading, 60)
+                        }
+                        ExploreResultRow(
+                            item: item,
+                            configuration: configuration,
+                            preview: preview
+                        ) {
+                            preview.toggle(
+                                videoID: item.video_id,
+                                duration: item.duration_seconds,
+                                configuration: configuration
+                            ) {
+                                player.pause()
+                            }
+                        }
+                        .padding(.horizontal, 12)
+                    }
+                }
+                .background(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .fill(Color.appSurface)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .stroke(Color.appLine, lineWidth: 1)
+                )
+            }
+        }
+    }
+
+    private func mixesHint(icon: String, text: String) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: icon)
+                .font(.title3)
+                .foregroundStyle(theme.accent.color)
+            Text(text)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            Spacer(minLength: 0)
+        }
+        .padding(14)
+        .background(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(Color.appSurface)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .stroke(Color.appLine, lineWidth: 1)
+        )
+    }
+
+    private func mixesError(_ message: String) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundStyle(Color.appWarning)
+            Text(message)
+                .font(.footnote)
+                .foregroundStyle(Color.appError)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            Button("Reintentar") {
+                Task { await mixes.load(configuration: configuration) }
+            }
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(theme.accent.color)
+            .buttonStyle(.plain)
+        }
+        .padding(12)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(Color.appError.opacity(0.08))
+        )
+    }
+
+    private func previewErrorBanner(_ message: String) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundStyle(Color.appWarning)
+            Text(message)
+                .font(.footnote)
+                .foregroundStyle(Color.appError)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(Color.appError.opacity(0.08))
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 }
 
@@ -480,6 +700,10 @@ private struct ExploreResultRow: View {
     var body: some View {
         HStack(spacing: 6) {
             info
+
+            if let track = libraryTrack {
+                LikeButton(track: track, iconSize: 18, width: 32, height: 44)
+            }
 
             Button(action: onPreview) {
                 Group {

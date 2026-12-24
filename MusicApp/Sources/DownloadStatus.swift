@@ -47,7 +47,7 @@ enum DownloadStatusResolver {
             case .downloading:
                 return .inProgress(progress: progressValue(request.progress))
             case .awaitingDevice:
-                return .pending
+                return YouTubeDownloadsManager.shared.autoPassToIPhone ? .pending : .inLibraryOnly
             }
         }
         return .inLibraryOnly
@@ -110,7 +110,7 @@ enum DownloadStatusResolver {
             case .downloading:
                 return .inProgress(progress: progressValue(request.progress))
             case .awaitingDevice:
-                return .pending
+                return youTube.autoPassToIPhone ? .pending : .inLibraryOnly
             }
         }
 

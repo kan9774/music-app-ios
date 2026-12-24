@@ -5,6 +5,7 @@ struct SettingsView: View {
     @ObservedObject var session: AppSession
     @ObservedObject private var catalog = LocalCatalog.shared
     @ObservedObject private var downloads = DownloadsManager.shared
+    @ObservedObject private var youTubeDownloads = YouTubeDownloadsManager.shared
     @Environment(\.dismiss) private var dismiss
     @State private var showDeleteConfirmation = false
 
@@ -36,11 +37,18 @@ struct SettingsView: View {
                     Toggle("Solo Wi-Fi", isOn: $downloads.wifiOnly)
                         .tint(theme.accent.color)
                         .listRowBackground(Color.appSurface)
+                    Toggle("Pasar al iPhone automáticamente", isOn: $youTubeDownloads.autoPassToIPhone)
+                        .tint(theme.accent.color)
+                        .listRowBackground(Color.appSurface)
                     Button("Borrar descargas", role: .destructive) {
                         showDeleteConfirmation = true
                     }
                     .disabled(downloads.records.isEmpty && downloads.usedSpaceBytes == 0)
                     .listRowBackground(Color.appSurface)
+                } header: {
+                    Text("Descargas")
+                } footer: {
+                    Text("Si «Pasar al iPhone automáticamente» está activado, las descargas pedidas desde el iPhone se pasan solas cuando terminan en la PC. Si está apagado, quedan en la PC hasta que toques el ícono de sincronizar.")
                 }
 
                 Section("Gustos") {

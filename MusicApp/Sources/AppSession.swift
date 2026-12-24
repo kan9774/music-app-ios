@@ -50,6 +50,10 @@ final class AppSession: ObservableObject {
         serverInfo?.capabilities?.explore == true
     }
 
+    var mixesEnabled: Bool {
+        serverInfo?.capabilities?.mixes == true
+    }
+
     func refreshServerInfo() async {
         guard let configuration = configuration else { return }
         do {

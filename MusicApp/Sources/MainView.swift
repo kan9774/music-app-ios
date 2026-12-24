@@ -65,6 +65,7 @@ struct MainView: View {
                 youTubeEnabled: session.youTubeEnabled,
                 albumsEnabled: session.albumsEnabled,
                 exploreEnabled: session.exploreEnabled,
+                mixesEnabled: session.mixesEnabled,
                 onOpenPlayer: { showPlayer = true },
                 onOpenSettings: { showSettings = true }
             )
