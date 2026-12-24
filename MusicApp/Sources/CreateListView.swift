@@ -2,6 +2,7 @@ import SwiftUI
 import UIKit
 
 struct CreatePlaylistFlow: View {
+    @EnvironmentObject private var theme: ThemeStore
     let configuration: ServerConfiguration
     let onCreated: (UserList) -> Void
     @State private var showNameSheet = false
@@ -21,7 +22,7 @@ struct CreatePlaylistFlow: View {
                         Spacer()
                         Image(systemName: "music.note")
                             .font(.title3.weight(.semibold))
-                            .foregroundStyle(Color.appAccent)
+                            .foregroundStyle(theme.accent.color)
                     }
                     .padding(.horizontal, 20)
                     .padding(.vertical, 18)
@@ -47,6 +48,7 @@ struct CreatePlaylistFlow: View {
 }
 
 struct NamePlaylistSheet: View {
+    @EnvironmentObject private var theme: ThemeStore
     let configuration: ServerConfiguration
     let onCreated: (UserList) -> Void
     @ObservedObject private var network = NetworkMonitor.shared
@@ -118,18 +120,18 @@ struct NamePlaylistSheet: View {
                     ZStack {
                         if isCreating {
                             ProgressView()
-                                .tint(.black)
+                                .tint(Color.appOnAccent)
                         } else {
                             Text("Crear")
                                 .font(.headline.weight(.semibold))
-                                .foregroundStyle(.black)
+                                .foregroundStyle(Color.appOnAccent)
                         }
                     }
                     .frame(maxWidth: .infinity)
                     .frame(height: 52)
                     .background(
                         RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .fill(Color.appAccent)
+                            .fill(theme.accent.color)
                     )
                 }
                 .buttonStyle(.plain)
@@ -177,6 +179,7 @@ struct NamePlaylistSheet: View {
 struct SelectAllTextField: UIViewRepresentable {
     @Binding var text: String
     var placeholder: String = ""
+    @EnvironmentObject private var theme: ThemeStore
 
     func makeCoordinator() -> Coordinator {
         Coordinator(self)
@@ -189,7 +192,7 @@ struct SelectAllTextField: UIViewRepresentable {
         field.placeholder = placeholder
         field.textAlignment = .center
         field.textColor = .white
-        field.tintColor = UIColor(Color.appAccent)
+        field.tintColor = UIColor(theme.accent.color)
         field.font = UIFont.preferredFont(forTextStyle: .body)
         field.autocorrectionType = .no
         field.autocapitalizationType = .sentences
@@ -204,6 +207,7 @@ struct SelectAllTextField: UIViewRepresentable {
 
     func updateUIView(_ uiView: UITextField, context: Context) {
         context.coordinator.parent = self
+        uiView.tintColor = UIColor(theme.accent.color)
         if uiView.text != text {
             uiView.text = text
         }
@@ -234,6 +238,7 @@ struct SelectAllTextField: UIViewRepresentable {
 }
 
 struct CreatedPlaylistView: View {
+    @EnvironmentObject private var theme: ThemeStore
     let initialList: UserList
     let configuration: ServerConfiguration
     @ObservedObject var player: AudioPlayerModel
@@ -308,7 +313,7 @@ struct CreatedPlaylistView: View {
             } label: {
                 Image(systemName: "pencil")
                     .font(.body.weight(.semibold))
-                    .foregroundStyle(Color.appAccent)
+                    .foregroundStyle(theme.accent.color)
                     .frame(width: 36, height: 36)
                     .contentShape(Rectangle())
             }
@@ -344,12 +349,12 @@ struct CreatedPlaylistView: View {
                 Text("Agregar a esta playlist")
             }
             .font(.subheadline.weight(.semibold))
-            .foregroundStyle(.black)
+            .foregroundStyle(Color.appOnAccent)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 13)
             .background(
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(Color.white)
+                    .fill(theme.accent.color)
             )
         }
         .buttonStyle(.plain)
@@ -429,6 +434,7 @@ struct CreatedPlaylistView: View {
 }
 
 struct AddTracksToPlaylistSheet: View {
+    @EnvironmentObject private var theme: ThemeStore
     let listID: Int
     let configuration: ServerConfiguration
     @Environment(\.dismiss) private var dismiss
@@ -466,7 +472,7 @@ struct AddTracksToPlaylistSheet: View {
                         .padding(.horizontal, 16)
                         .padding(.vertical, 8)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Color.white.opacity(0.05))
+                        .background(Color.appSurface)
                 }
 
                 List {
@@ -500,10 +506,10 @@ struct AddTracksToPlaylistSheet: View {
                             } label: {
                                 ZStack {
                                     Circle()
-                                        .fill(isAdded ? Color.appAccent : Color.white.opacity(0.14))
+                                        .fill(isAdded ? theme.accent.color : Color.appSurfaceElevated)
                                     Image(systemName: isAdded ? "checkmark" : "plus")
                                         .font(.system(size: 14, weight: .bold))
-                                        .foregroundStyle(isAdded ? Color.black : Color.white)
+                                        .foregroundStyle(isAdded ? Color.appOnAccent : Color.white)
                                 }
                                 .frame(width: 34, height: 34)
                                 .contentShape(Rectangle())
@@ -540,7 +546,7 @@ struct AddTracksToPlaylistSheet: View {
             Button("Listo") {
                 dismiss()
             }
-            .foregroundStyle(Color.appAccent)
+            .foregroundStyle(theme.accent.color)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 14)

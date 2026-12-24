@@ -16,6 +16,7 @@ private enum RootAlert: Identifiable {
 
 struct RootView: View {
     @StateObject private var session = AppSession()
+    @StateObject private var theme = ThemeStore()
     @State private var activeAlert: RootAlert?
 
     var body: some View {
@@ -26,8 +27,9 @@ struct RootView: View {
                 ConnectionView(session: session)
             }
         }
+        .environmentObject(theme)
         .preferredColorScheme(.dark)
-        .tint(Color.appAccent)
+        .tint(theme.accent.color)
         .onOpenURL { url in
             handleIncoming(url)
         }

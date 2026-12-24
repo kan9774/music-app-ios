@@ -12,6 +12,7 @@ enum LibrarySection: String, CaseIterable, Identifiable {
 }
 
 struct LibraryTabView: View {
+    @EnvironmentObject private var theme: ThemeStore
     let configuration: ServerConfiguration
     @ObservedObject var player: AudioPlayerModel
     @ObservedObject var sync: SyncManager
@@ -84,11 +85,11 @@ struct LibraryTabView: View {
                     } label: {
                         Text(item.rawValue)
                             .font(.footnote.weight(.semibold))
-                            .foregroundStyle(section == item ? Color.appBackground : Color.white)
+                            .foregroundStyle(section == item ? Color.appOnAccent : Color.white)
                             .padding(.horizontal, 14)
                             .padding(.vertical, 8)
                             .background(
-                                Capsule().fill(section == item ? Color.appAccent : Color.white.opacity(0.12))
+                                Capsule().fill(section == item ? theme.accent.color : Color.appSurfaceElevated)
                             )
                     }
                     .buttonStyle(.plain)
@@ -311,7 +312,7 @@ struct LibraryTabView: View {
         VStack(spacing: 12) {
             if showSyncStatus && sync.isSyncing {
                 ProgressView()
-                    .tint(Color.appAccent)
+                    .tint(theme.accent.color)
             } else if showSyncStatus, let error = sync.lastError {
                 Text(error)
                     .font(.footnote)
@@ -392,7 +393,7 @@ struct LibraryRow: View {
                 } else {
                     ZStack {
                         Rectangle()
-                            .fill(Color.white.opacity(0.08))
+                            .fill(Color.appSurface)
                         Image(systemName: "music.note")
                             .font(.system(size: 18, weight: .semibold))
                             .foregroundStyle(.secondary)

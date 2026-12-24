@@ -7,6 +7,7 @@ enum AlbumDetailSource {
 }
 
 struct AlbumDetailView: View {
+    @EnvironmentObject private var theme: ThemeStore
     private let source: AlbumDetailSource
     let configuration: ServerConfiguration
     @ObservedObject var player: AudioPlayerModel
@@ -206,7 +207,7 @@ struct AlbumDetailView: View {
                         Task { await loadAlbumAndPoll() }
                     }
                     .font(.footnote.weight(.semibold))
-                    .foregroundStyle(Color.appAccent)
+                    .foregroundStyle(theme.accent.color)
                     .buttonStyle(.plain)
                 }
             }
@@ -218,7 +219,7 @@ struct AlbumDetailView: View {
             if let reviewSummaryText = reviewSummaryText {
                 Text("Para revisar: \(reviewSummaryText)")
                     .font(.footnote.weight(.medium))
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(Color.appWarning)
             }
 
             if let downloadFeedback = downloadFeedback {
@@ -245,7 +246,7 @@ struct AlbumDetailView: View {
                     displaySize: 230,
                     cornerRadius: 12
                 )
-                .shadow(color: .black.opacity(0.45), radius: 18, y: 10)
+                .shadow(color: Color.appShadow, radius: 18, y: 10)
             } else if let track = localCoverTrack {
                 CoverImage(
                     track: track,
@@ -254,7 +255,7 @@ struct AlbumDetailView: View {
                     configuration: configuration
                 )
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .shadow(color: .black.opacity(0.45), radius: 18, y: 10)
+                .shadow(color: Color.appShadow, radius: 18, y: 10)
             } else {
                 localCoverPlaceholder
             }
@@ -267,14 +268,14 @@ struct AlbumDetailView: View {
 
     private var localCoverPlaceholder: some View {
         ZStack {
-            Color.white.opacity(0.08)
+            Color.appSurface
             Image(systemName: "music.note")
                 .font(.system(size: 64, weight: .semibold))
                 .foregroundStyle(.secondary)
         }
         .frame(width: 230, height: 230)
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .shadow(color: .black.opacity(0.45), radius: 18, y: 10)
+        .shadow(color: Color.appShadow, radius: 18, y: 10)
     }
 
     private var actionsRow: some View {
@@ -330,11 +331,11 @@ struct AlbumDetailView: View {
     private var headerDownloadIcon: some View {
         if isEnqueueing {
             ProgressView()
-                .tint(Color.appAccent)
+                .tint(theme.accent.color)
         } else if allTracksDownloadedToPhone {
             Image(systemName: "checkmark.circle.fill")
                 .font(.title3)
-                .foregroundStyle(Color.appAccent)
+                .foregroundStyle(Color.appSuccess)
         } else {
             Image(systemName: "arrow.down.circle")
                 .font(.title3)
@@ -406,7 +407,7 @@ struct AlbumDetailView: View {
     private func matchingBanner(_ detail: AlbumDetailResponse) -> some View {
         HStack(spacing: 8) {
             ProgressView()
-                .tint(Color.appAccent)
+                .tint(theme.accent.color)
             Text("Buscando fuentes… \(detail.matching.ready ?? 0)/\(detail.matching.total ?? 0)")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
@@ -453,7 +454,7 @@ struct AlbumDetailView: View {
         } else if isLoading && detail == nil {
             HStack(spacing: 10) {
                 ProgressView()
-                    .tint(Color.appAccent)
+                    .tint(theme.accent.color)
                 Text("Cargando álbum…")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
@@ -483,7 +484,7 @@ struct AlbumDetailView: View {
         } else if errorMessage == nil {
             HStack(spacing: 10) {
                 ProgressView()
-                    .tint(Color.appAccent)
+                    .tint(theme.accent.color)
                 Text("Cargando álbum…")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
@@ -578,7 +579,7 @@ struct AlbumDetailView: View {
         case "buscando":
             return AlbumTrackBadge(text: "Buscando fuente…", color: .secondary)
         case "dudoso":
-            return AlbumTrackBadge(text: "Dudoso", color: .orange)
+            return AlbumTrackBadge(text: "Dudoso", color: Color.appWarning)
         case "no_encontrado":
             return AlbumTrackBadge(text: "No encontrado", color: Color.appError)
         default:
@@ -590,15 +591,15 @@ struct AlbumDetailView: View {
         guard let resultStatus = resultStatus else { return nil }
         switch resultStatus {
         case "queued":
-            return AlbumTrackBadge(text: "En cola", color: Color.appAccent)
+            return AlbumTrackBadge(text: "En cola", color: theme.accent.color)
         case "already_queued":
-            return AlbumTrackBadge(text: "Ya en cola", color: Color.appAccent)
+            return AlbumTrackBadge(text: "Ya en cola", color: theme.accent.color)
         case "already_in_library":
             return AlbumTrackBadge(text: "En biblioteca", color: .secondary)
         case "pending":
             return AlbumTrackBadge(text: "Pendiente", color: .secondary)
         case "needs_review":
-            return AlbumTrackBadge(text: "Necesita elegir fuente", color: .orange)
+            return AlbumTrackBadge(text: "Necesita elegir fuente", color: Color.appWarning)
         case "no_candidate":
             return AlbumTrackBadge(text: "Sin resultado", color: Color.appError)
         case "invalid":
@@ -1113,6 +1114,7 @@ private struct AlbumTrackBadge {
 }
 
 private struct AlbumTrackRow: View {
+    @EnvironmentObject private var theme: ThemeStore
     let index: Int
     let trackNumber: Int?
     let title: String
@@ -1222,7 +1224,7 @@ private struct AlbumTrackRow: View {
                 Button(action: onAddToQueue) {
                     Label("Agregar a la cola", systemImage: "plus.circle")
                 }
-                .tint(Color.appAccent)
+                .tint(theme.accent.color)
             }
         }
         .sheet(isPresented: $showAddToList) {
@@ -1264,7 +1266,7 @@ private struct AlbumTrackRow: View {
         if isSearching {
             ProgressView()
                 .progressViewStyle(.circular)
-                .tint(Color.appAccent)
+                .tint(theme.accent.color)
                 .frame(minWidth: 32, minHeight: 44)
         } else if let status = status {
             DownloadStatusControl(status: status, showLabel: false) {
@@ -1277,7 +1279,7 @@ private struct AlbumTrackRow: View {
             } label: {
                 Text("Elegir")
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(Color.appAccent)
+                    .foregroundStyle(theme.accent.color)
                     .frame(minWidth: 44, minHeight: 44)
             }
             .buttonStyle(.plain)
@@ -1288,6 +1290,7 @@ private struct AlbumTrackRow: View {
 }
 
 private struct AlbumCandidatePickerSheet: View {
+    @EnvironmentObject private var theme: ThemeStore
     let track: AlbumTrack
     let albumTitle: String
     let onSelect: (String) -> Void
@@ -1399,7 +1402,7 @@ private struct AlbumCandidatePickerSheet: View {
 
                 Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
                     .font(.title3)
-                    .foregroundStyle(isSelected ? Color.appAccent : .secondary)
+                    .foregroundStyle(isSelected ? theme.accent.color : .secondary)
             }
             .contentShape(Rectangle())
         }
@@ -1429,7 +1432,7 @@ private struct AlbumCandidatePickerSheet: View {
     private var placeholder: some View {
         ZStack {
             RoundedRectangle(cornerRadius: 4, style: .continuous)
-                .fill(Color.white.opacity(0.08))
+                .fill(Color.appSurface)
             Image(systemName: "music.note")
                 .font(.body.weight(.semibold))
                 .foregroundStyle(.secondary)

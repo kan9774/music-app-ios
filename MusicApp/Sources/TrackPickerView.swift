@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct TrackPickerView: View {
+    @EnvironmentObject private var theme: ThemeStore
     let listID: Int
     let listName: String
     let configuration: ServerConfiguration
@@ -43,7 +44,7 @@ struct TrackPickerView: View {
                             .padding(.horizontal, 16)
                             .padding(.vertical, 8)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(Color.white.opacity(0.05))
+                            .background(Color.appSurface)
                     }
 
                     if let errorMessage = errorMessage {
@@ -82,7 +83,7 @@ struct TrackPickerView: View {
                                             .foregroundStyle(.secondary)
                                     } else {
                                         Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                                            .foregroundStyle(isSelected ? Color.appAccent : .secondary)
+                                            .foregroundStyle(isSelected ? theme.accent.color : .secondary)
                                             .font(.title3)
                                     }
                                 }
@@ -113,7 +114,7 @@ struct TrackPickerView: View {
                 ToolbarItem(placement: .confirmationAction) {
                     if isSaving {
                         ProgressView()
-                            .tint(Color.appAccent)
+                            .tint(theme.accent.color)
                     } else {
                         Button("Agregar (\(selectedIDs.count))") {
                             addSelected()

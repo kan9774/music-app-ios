@@ -11,7 +11,7 @@ struct CoverImage: View {
     var body: some View {
         ZStack {
             Rectangle()
-                .fill(Color.black.opacity(0.25))
+                .fill(Color.appArtworkOverlay)
             if let image {
                 Image(uiImage: image)
                     .resizable()

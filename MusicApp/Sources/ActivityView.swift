@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct ActivityView: View {
+    @EnvironmentObject private var theme: ThemeStore
     @ObservedObject private var taste = TasteStore.shared
 
     private var entries: [TrackTaste] {
@@ -53,7 +54,7 @@ struct ActivityView: View {
                 if entry.isLiked {
                     Image(systemName: "heart.fill")
                         .font(.caption)
-                        .foregroundStyle(Color.appAccent)
+                        .foregroundStyle(theme.accent.color)
                 }
             }
 

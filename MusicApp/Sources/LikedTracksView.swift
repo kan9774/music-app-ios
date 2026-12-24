@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct LikedTracksLibraryRow: View {
+    @EnvironmentObject private var theme: ThemeStore
     let tracks: [Track]
     let subtitle: String
     let configuration: ServerConfiguration
@@ -18,7 +19,7 @@ struct LikedTracksLibraryRow: View {
                 HStack(spacing: 6) {
                     Image(systemName: "heart.fill")
                         .font(.caption)
-                        .foregroundStyle(Color.appAccent)
+                        .foregroundStyle(theme.accent.color)
                     Text("Tus me gusta")
                         .font(.body.weight(.medium))
                         .foregroundStyle(.white)
@@ -38,6 +39,7 @@ struct LikedTracksLibraryRow: View {
 }
 
 struct LikedTracksView: View {
+    @EnvironmentObject private var theme: ThemeStore
     let configuration: ServerConfiguration
     @ObservedObject var player: AudioPlayerModel
     @ObservedObject private var catalog = LocalCatalog.shared
@@ -147,7 +149,7 @@ struct LikedTracksView: View {
             } label: {
                 Image(systemName: allTracksDownloaded ? "checkmark.circle.fill" : "arrow.down.circle")
                     .font(.title3)
-                    .foregroundStyle(allTracksDownloaded ? Color.appAccent : Color.white.opacity(0.9))
+                    .foregroundStyle(allTracksDownloaded ? Color.appSuccess : Color.white.opacity(0.9))
                     .frame(width: 36, height: 44)
             }
             .buttonStyle(.plain)

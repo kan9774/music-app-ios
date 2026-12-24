@@ -11,6 +11,7 @@ private enum SearchFilter: String, CaseIterable, Equatable, Identifiable {
 }
 
 struct SearchTabView: View {
+    @EnvironmentObject private var theme: ThemeStore
     @Environment(\.scenePhase) private var scenePhase
 
     let configuration: ServerConfiguration
@@ -179,11 +180,11 @@ struct SearchTabView: View {
                     } label: {
                         Text(item.rawValue)
                             .font(.footnote.weight(.semibold))
-                            .foregroundStyle(filter == item ? Color.appBackground : Color.white)
+                            .foregroundStyle(filter == item ? Color.appOnAccent : Color.white)
                             .padding(.horizontal, 14)
                             .padding(.vertical, 8)
                             .background(
-                                Capsule().fill(filter == item ? Color.appAccent : Color.white.opacity(0.12))
+                                Capsule().fill(filter == item ? theme.accent.color : Color.appSurfaceElevated)
                             )
                     }
                     .buttonStyle(.plain)
@@ -369,7 +370,7 @@ struct SearchTabView: View {
         if isLoadingAlbums && albumResults.isEmpty {
             HStack(spacing: 10) {
                 ProgressView()
-                    .tint(Color.appAccent)
+                    .tint(theme.accent.color)
                 Text("Buscando álbumes…")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
@@ -386,7 +387,7 @@ struct SearchTabView: View {
                     Task { await retryAlbumSearch() }
                 }
                 .font(.footnote.weight(.semibold))
-                .foregroundStyle(Color.appAccent)
+                .foregroundStyle(theme.accent.color)
                 .buttonStyle(.plain)
             }
             .padding(.vertical, 4)
@@ -419,7 +420,7 @@ struct SearchTabView: View {
                 HStack {
                     Spacer()
                     ProgressView()
-                        .tint(Color.appAccent)
+                        .tint(theme.accent.color)
                     Spacer()
                 }
                 .listRowBackground(Color.clear)
@@ -432,7 +433,7 @@ struct SearchTabView: View {
                         Task { await loadMoreAlbums() }
                     }
                     .font(.footnote.weight(.semibold))
-                    .foregroundStyle(Color.appAccent)
+                    .foregroundStyle(theme.accent.color)
                     .buttonStyle(.plain)
                 }
                 .listRowBackground(Color.clear)
@@ -442,7 +443,7 @@ struct SearchTabView: View {
                 } label: {
                     Text("Cargar más álbumes")
                         .font(.footnote.weight(.semibold))
-                        .foregroundStyle(Color.appAccent)
+                        .foregroundStyle(theme.accent.color)
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.plain)
@@ -539,7 +540,7 @@ struct SearchTabView: View {
         if isLoadingYouTube && youTubeResults.isEmpty {
             HStack(spacing: 10) {
                 ProgressView()
-                    .tint(Color.appAccent)
+                    .tint(theme.accent.color)
                 Text("Buscando en YouTube.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
@@ -555,7 +556,7 @@ struct SearchTabView: View {
                     Task { await retrySearch() }
                 }
                 .font(.footnote.weight(.semibold))
-                .foregroundStyle(Color.appAccent)
+                .foregroundStyle(theme.accent.color)
                 .buttonStyle(.plain)
             }
             .padding(.vertical, 4)
@@ -588,7 +589,7 @@ struct SearchTabView: View {
                 HStack {
                     Spacer()
                     ProgressView()
-                        .tint(Color.appAccent)
+                        .tint(theme.accent.color)
                     Spacer()
                 }
                 .listRowBackground(Color.clear)
@@ -601,7 +602,7 @@ struct SearchTabView: View {
                         Task { await loadMore() }
                     }
                     .font(.footnote.weight(.semibold))
-                    .foregroundStyle(Color.appAccent)
+                    .foregroundStyle(theme.accent.color)
                     .buttonStyle(.plain)
                 }
                 .listRowBackground(Color.clear)
@@ -611,7 +612,7 @@ struct SearchTabView: View {
                 } label: {
                     Text("Cargar más resultados")
                         .font(.footnote.weight(.semibold))
-                        .foregroundStyle(Color.appAccent)
+                        .foregroundStyle(theme.accent.color)
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.plain)
@@ -923,6 +924,7 @@ struct SearchTabView: View {
 }
 
 private struct AlbumSearchRow: View {
+    @EnvironmentObject private var theme: ThemeStore
     let album: AlbumSummary
 
     private var subtitle: String {
@@ -957,11 +959,11 @@ private struct AlbumSearchRow: View {
                         if isSingle {
                             Text("Sencillo")
                                 .font(.caption2.weight(.semibold))
-                                .foregroundStyle(Color.appAccent)
+                                .foregroundStyle(theme.accent.color)
                                 .padding(.horizontal, 6)
                                 .padding(.vertical, 2)
                                 .background(
-                                    Capsule().fill(Color.appAccent.opacity(0.16))
+                                    Capsule().fill(theme.accent.color.opacity(0.16))
                                 )
                         }
                         if !subtitle.isEmpty {
@@ -1068,7 +1070,7 @@ private struct YouTubeSearchRow: View {
     private var thumbnailPlaceholder: some View {
         ZStack {
             RoundedRectangle(cornerRadius: 4, style: .continuous)
-                .fill(Color.white.opacity(0.08))
+                .fill(Color.appSurface)
             Image(systemName: "music.note")
                 .font(.body.weight(.semibold))
                 .foregroundStyle(.secondary)

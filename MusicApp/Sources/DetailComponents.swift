@@ -8,9 +8,9 @@ struct SpotifyDetailBackground: View {
     var body: some View {
         LinearGradient(
             colors: [
-                (color ?? Color.white.opacity(0.08)).opacity(0.9),
+                (color ?? Color.appSurface).opacity(0.9),
                 Color.appBackground,
-                Color.black
+                Color.appBackground
             ],
             startPoint: .top,
             endPoint: .bottom
@@ -69,6 +69,7 @@ struct DetailHeroHeader<Cover: View, Actions: View>: View {
 }
 
 struct DetailShufflePlayButtons: View {
+    @EnvironmentObject private var theme: ThemeStore
     @ObservedObject var player: AudioPlayerModel
     let canPlay: Bool
     let onShuffle: () -> Void
@@ -79,7 +80,7 @@ struct DetailShufflePlayButtons: View {
             Button(action: onShuffle) {
                 Image(systemName: "shuffle")
                     .font(.title3.weight(.semibold))
-                    .foregroundStyle(player.shuffleEnabled ? Color.appAccent : Color.white.opacity(0.85))
+                    .foregroundStyle(player.shuffleEnabled ? theme.accent.color : Color.white.opacity(0.85))
                     .frame(width: 44, height: 44)
             }
             .buttonStyle(.plain)
@@ -90,10 +91,10 @@ struct DetailShufflePlayButtons: View {
             Button(action: onPlay) {
                 Image(systemName: "play.fill")
                     .font(.system(size: 22, weight: .bold))
-                    .foregroundStyle(.black)
+                    .foregroundStyle(Color.appOnAccent)
                     .frame(width: 56, height: 56)
                     .background(
-                        Circle().fill(Color.appAccent)
+                        Circle().fill(theme.accent.color)
                     )
             }
             .buttonStyle(.plain)
@@ -119,7 +120,7 @@ struct RemoteArtworkImage: View {
                     .scaledToFill()
             } else {
                 ZStack {
-                    Color.white.opacity(0.08)
+                    Color.appSurface
                     Image(systemName: "music.note")
                         .font(.system(size: max(16, displaySize * 0.3), weight: .semibold))
                         .foregroundStyle(.secondary)
@@ -161,7 +162,7 @@ struct RemoteArtworkHero: View {
                     .scaledToFill()
             } else {
                 ZStack {
-                    Color.white.opacity(0.08)
+                    Color.appSurface
                     Image(systemName: "music.note")
                         .font(.system(size: max(24, size * 0.28), weight: .semibold))
                         .foregroundStyle(.secondary)
@@ -170,7 +171,7 @@ struct RemoteArtworkHero: View {
         }
         .frame(width: size, height: size)
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .shadow(color: .black.opacity(0.45), radius: 18, y: 10)
+        .shadow(color: Color.appShadow, radius: 18, y: 10)
         .task(id: urlString ?? "") {
             image = nil
             onColor(nil)

@@ -71,7 +71,7 @@ struct ConnectionLinkForm: View {
                 HStack(spacing: 8) {
                     if isConnecting {
                         ProgressView()
-                            .tint(Color.appBackgroundDark)
+                            .tint(Color.appOnAccent)
                     }
                     Text(isConnecting ? "Comprobando…" : "Conectar")
                         .bold()
