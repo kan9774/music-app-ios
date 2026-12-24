@@ -31,7 +31,7 @@ struct SettingsView: View {
                     Text("El color se aplica al instante y se recuerda en este iPhone.")
                 }
 
-                Section("Descargas") {
+                Section {
                     LabeledContent("Espacio usado", value: usedSpaceText)
                         .listRowBackground(Color.appSurface)
                     Toggle("Solo Wi-Fi", isOn: $downloads.wifiOnly)
