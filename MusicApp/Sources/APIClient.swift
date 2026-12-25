@@ -278,6 +278,60 @@ struct MixesResponse: Codable, Equatable {
     }
 }
 
+struct GenreMixTrackInput: Codable, Equatable {
+    let video_id: String
+    let title: String
+    let artist: String
+    let genre: String
+    let favorite: Bool
+    let plays: Int
+    let skips: Int
+}
+
+struct GenreMixRequest: Codable, Equatable {
+    let genre: String
+    let tracks: [GenreMixTrackInput]
+}
+
+struct GenreMixResponse: Codable, Equatable {
+    let status: String
+    let date: String?
+    let generated_at: String?
+    let genre: String?
+    let items: [SearchItem]
+
+    enum CodingKeys: String, CodingKey {
+        case status, date, generated_at, genre, items
+    }
+
+    init(
+        status: String,
+        date: String? = nil,
+        generated_at: String? = nil,
+        genre: String? = nil,
+        items: [SearchItem] = []
+    ) {
+        self.status = status
+        self.date = date
+        self.generated_at = generated_at
+        self.genre = genre
+        self.items = items
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        status = try container.decode(String.self, forKey: .status)
+        date = try container.decodeIfPresent(String.self, forKey: .date)
+        generated_at = try container.decodeIfPresent(String.self, forKey: .generated_at)
+        genre = try container.decodeIfPresent(String.self, forKey: .genre)
+        items = try container.decodeIfPresent([SearchItem].self, forKey: .items) ?? []
+    }
+
+    var isGenerating: Bool {
+        status == "generando"
+    }
+}
+
 struct AlbumSummary: Decodable, Equatable, Identifiable {
     let collection_id: Int
     let name: String
@@ -716,6 +770,21 @@ final class APIClient {
             throw APIClientError.invalidAddress
         }
         let body = try JSONEncoder().encode(summary)
+        var request = authorizedRequest(url: url, method: "POST")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = body
+        return try await send(request)
+    }
+
+    func fetchGenreMix(_ payload: GenreMixRequest) async throws -> GenreMixResponse {
+        guard let url = APIClient.makeURL(
+            configuration: configuration,
+            path: "/api/v1/mixes/para-vos"
+        ) else {
+            throw APIClientError.invalidAddress
+        }
+        let body = try JSONEncoder().encode(payload)
         var request = authorizedRequest(url: url, method: "POST")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")

@@ -52,7 +52,8 @@ struct ExploreHomeView: View {
                                 genre: genre,
                                 configuration: configuration,
                                 player: player,
-                                preview: preview
+                                preview: preview,
+                                mixesEnabled: mixesEnabled
                             )
                         } label: {
                             ExploreGenreCard(genre: genre)
@@ -269,30 +270,41 @@ struct ExploreSubgenresView: View {
     let configuration: ServerConfiguration
     @ObservedObject var player: AudioPlayerModel
     @ObservedObject var preview: ExplorePreviewPlayer
+    let mixesEnabled: Bool
+    @ObservedObject private var genreMixes = GenreMixesStore.shared
 
     private let columns = [
         GridItem(.flexible(), spacing: 12),
         GridItem(.flexible(), spacing: 12)
     ]
 
+    private var paraVosSubtitle: String {
+        "Temas de \(genre.name) según tus gustos"
+    }
+
     var body: some View {
         ZStack {
             AppBackground()
             ScrollView {
-                LazyVGrid(columns: columns, spacing: 12) {
-                    ForEach(genre.subgenres) { subgenre in
-                        NavigationLink {
-                            ExploreResultsView(
-                                genre: genre,
-                                subgenre: subgenre,
-                                configuration: configuration,
-                                player: player,
-                                preview: preview
-                            )
-                        } label: {
-                            ExploreSubgenreCard(subgenre: subgenre)
+                VStack(alignment: .leading, spacing: 16) {
+                    if mixesEnabled {
+                        paraVosCard
+                    }
+                    LazyVGrid(columns: columns, spacing: 12) {
+                        ForEach(genre.subgenres) { subgenre in
+                            NavigationLink {
+                                ExploreResultsView(
+                                    genre: genre,
+                                    subgenre: subgenre,
+                                    configuration: configuration,
+                                    player: player,
+                                    preview: preview
+                                )
+                            } label: {
+                                ExploreSubgenreCard(subgenre: subgenre)
+                            }
+                            .buttonStyle(.plain)
                         }
-                        .buttonStyle(.plain)
                     }
                 }
                 .padding(16)
@@ -303,6 +315,37 @@ struct ExploreSubgenresView: View {
         .toolbarBackground(Color.appBackground, for: .navigationBar)
         .toolbarBackground(.visible, for: .navigationBar)
         .toolbarColorScheme(.dark, for: .navigationBar)
+        .task(id: "\(genre.id)|\(mixesEnabled)") {
+            guard mixesEnabled else { return }
+            await genreMixes.loadIfNeeded(
+                genreID: genre.id,
+                configuration: configuration
+            )
+        }
+    }
+
+    @ViewBuilder
+    private var paraVosCard: some View {
+        let items = genreMixes.items(for: genre.id)
+        if !items.isEmpty {
+            NavigationLink {
+                ExploreMixDetailView(
+                    title: "Para vos",
+                    subtitle: paraVosSubtitle,
+                    items: items,
+                    configuration: configuration,
+                    player: player,
+                    preview: preview
+                )
+            } label: {
+                ExploreMixCard(
+                    title: "Para vos",
+                    subtitle: paraVosSubtitle,
+                    items: items
+                )
+            }
+            .buttonStyle(.plain)
+        }
     }
 }
 
