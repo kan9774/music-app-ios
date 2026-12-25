@@ -1,9 +1,179 @@
 import SwiftUI
 
+/// Pantalla inicial de Buscar cuando no hay texto: solo la tarjeta de acceso
+/// al ranking musical por país, con collage de portadas.
+struct RankingHomeView: View {
+    let configuration: ServerConfiguration
+    @ObservedObject var player: AudioPlayerModel
+    @ObservedObject var preview: ExplorePreviewPlayer
+    let rankingEnabled: Bool
+
+    @AppStorage("ranking.country") private var storedCountry = "UY"
+    @State private var items: [RankingItem] = []
+    @State private var activeToken = 0
+
+    private static let countries: [(code: String, name: String)] = [
+        ("UY", "Uruguay"),
+        ("AR", "Argentina"),
+        ("US", "EE.UU."),
+        ("GB", "Inglaterra")
+    ]
+
+    private var selectedCountry: String {
+        let code = storedCountry.uppercased()
+        return Self.countries.contains(where: { $0.code == code }) ? code : "UY"
+    }
+
+    private var countryName: String {
+        Self.countries.first(where: { $0.code == selectedCountry })?.name ?? "Uruguay"
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                NavigationLink {
+                    RankingView(
+                        configuration: configuration,
+                        player: player,
+                        preview: preview,
+                        rankingEnabled: rankingEnabled
+                    )
+                } label: {
+                    RankingCardView(
+                        title: "Ranking musical",
+                        subtitle: "Lo más popular de YouTube en \(countryName).",
+                        items: items,
+                        size: 160
+                    )
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Abrir ranking musical")
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
+            .padding(.bottom, 24)
+        }
+        .scrollDismissesKeyboard(.immediately)
+        .task(id: "\(rankingEnabled)|\(selectedCountry)") {
+            await load()
+        }
+    }
+
+    @MainActor
+    private func load() async {
+        activeToken += 1
+        let token = activeToken
+        guard rankingEnabled else {
+            items = []
+            return
+        }
+        do {
+            let fetched = try await APIClient(configuration: configuration)
+                .fetchRanking(country: selectedCountry)
+            guard token == activeToken, !Task.isCancelled else { return }
+            items = Array((fetched.songItems + fetched.mixItems).prefix(4))
+        } catch {
+            guard token == activeToken, !Task.isCancelled else { return }
+            items = []
+        }
+    }
+}
+
+private struct RankingCardView: View {
+    let title: String
+    let subtitle: String
+    let items: [RankingItem]
+    let size: CGFloat
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ZStack(alignment: .bottomLeading) {
+                RankingCollageView(items: items, size: size)
+
+                LinearGradient(
+                    colors: [Color.clear, Color.black.opacity(0.72)],
+                    startPoint: .center,
+                    endPoint: .bottom
+                )
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.headline.weight(.bold))
+                        .foregroundStyle(.white)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                    Text("Por país")
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(.white.opacity(0.8))
+                }
+                .padding(12)
+            }
+            .frame(width: size, height: size)
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .stroke(Color.appLine, lineWidth: 1)
+            )
+
+            Text(subtitle)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+                .multilineTextAlignment(.leading)
+                .frame(width: size, alignment: .leading)
+        }
+        .frame(width: size, alignment: .leading)
+        .contentShape(Rectangle())
+    }
+}
+
+private struct RankingCollageView: View {
+    let items: [RankingItem]
+    let size: CGFloat
+
+    private let gap: CGFloat = 2
+
+    var body: some View {
+        let tileSize = (size - gap) / 2
+        VStack(spacing: gap) {
+            HStack(spacing: gap) {
+                tile(0, size: tileSize)
+                tile(1, size: tileSize)
+            }
+            HStack(spacing: gap) {
+                tile(2, size: tileSize)
+                tile(3, size: tileSize)
+            }
+        }
+        .frame(width: size, height: size)
+        .background(Color.appSurface)
+        .clipShape(RoundedRectangle(cornerRadius: 0, style: .continuous))
+    }
+
+    @ViewBuilder
+    private func tile(_ index: Int, size: CGFloat) -> some View {
+        if index < items.count,
+           let raw = items[index].thumbnail,
+           !raw.isEmpty {
+            RemoteArtworkImage(urlString: raw, displaySize: size, cornerRadius: 0)
+        } else {
+            ZStack {
+                Color.appSurface
+                Image(systemName: "music.note")
+                    .font(.system(size: max(14, size * 0.3), weight: .semibold))
+                    .foregroundStyle(.secondary)
+            }
+            .frame(width: size, height: size)
+        }
+    }
+}
+
 /// Pantalla principal de Buscar cuando no hay texto: ranking musical de
 /// YouTube por país (`GET /api/v1/ranking`), con canciones y mixes aparte.
 struct RankingView: View {
     @EnvironmentObject private var theme: ThemeStore
+    @Environment(\.dismiss) private var dismiss
     let configuration: ServerConfiguration
     @ObservedObject var player: AudioPlayerModel
     @ObservedObject var preview: ExplorePreviewPlayer
@@ -67,17 +237,36 @@ struct RankingView: View {
         .onDisappear {
             preview.stop()
         }
+        .navigationTitle("Ranking musical")
+        .navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden(true)
+        .toolbarBackground(Color.appBackground, for: .navigationBar)
+        .toolbarBackground(.visible, for: .navigationBar)
+        .toolbarColorScheme(.dark, for: .navigationBar)
+        .toolbar {
+            ToolbarItem(placement: .navigationBarLeading) {
+                Button {
+                    preview.stop()
+                    dismiss()
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "chevron.left")
+                            .font(.body.weight(.semibold))
+                        Text("Volver")
+                            .font(.body.weight(.medium))
+                    }
+                    .foregroundStyle(theme.accent.color)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Volver")
+            }
+        }
     }
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text("Ranking musical")
-                .font(.title3.weight(.bold))
-                .foregroundStyle(.white)
-            Text("Lo más popular de YouTube en \(countryName).")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-        }
+        Text("Lo más popular de YouTube en \(countryName).")
+            .font(.footnote)
+            .foregroundStyle(.secondary)
     }
 
     private var countryPicker: some View {
@@ -146,11 +335,13 @@ struct RankingView: View {
                     emptyMessage: "No hay canciones en el ranking de \(countryName) en este momento."
                 )
 
-                rankingSection(
-                    title: "Mixes",
-                    items: response.mixItems,
-                    emptyMessage: "No hay mixes en el ranking de \(countryName) en este momento."
-                )
+                if !response.mixItems.isEmpty {
+                    rankingSection(
+                        title: "Mixes",
+                        items: response.mixItems,
+                        emptyMessage: "No hay mixes en el ranking de \(countryName) en este momento."
+                    )
+                }
 
                 if isLoading {
                     HStack(spacing: 8) {

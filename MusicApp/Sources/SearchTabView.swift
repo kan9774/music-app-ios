@@ -199,7 +199,7 @@ struct SearchTabView: View {
     @ViewBuilder
     private var content: some View {
         if trimmedQuery.isEmpty {
-            RankingView(
+            RankingHomeView(
                 configuration: configuration,
                 player: player,
                 preview: rankingPreview,
