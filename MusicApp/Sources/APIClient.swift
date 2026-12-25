@@ -23,6 +23,7 @@ struct ServerInfo: Decodable {
         let youtube: Bool?
         let albums: Bool?
         let explore: Bool?
+        let mixes: Bool?
     }
 
     struct Limits: Decodable {
@@ -149,7 +150,7 @@ struct APIErrorEnvelope: Decodable {
     let error: BackendError
 }
 
-struct SearchItem: Decodable, Identifiable, Equatable {
+struct SearchItem: Codable, Identifiable, Equatable {
     let video_id: String
     let title: String
     let channel: String?
@@ -207,6 +208,74 @@ struct SearchResponse: Decodable {
     let limit: Int?
     let items: [SearchItem]
     let page: Page?
+}
+
+struct MixArtistInput: Codable, Equatable {
+    let name: String
+    let favorite: Bool
+    let plays: Int
+}
+
+struct MixGenreInput: Codable, Equatable {
+    let name: String
+    let plays: Int
+}
+
+struct MixSkippedInput: Codable, Equatable {
+    let video_id: String?
+    let title: String?
+    let artist: String?
+
+    init(videoID: String? = nil, title: String? = nil, artist: String? = nil) {
+        self.video_id = videoID
+        self.title = title
+        self.artist = artist
+    }
+}
+
+struct MixesRequest: Codable, Equatable {
+    let artists: [MixArtistInput]
+    let genres: [MixGenreInput]
+    let skipped: [MixSkippedInput]
+}
+
+struct MixesResponse: Codable, Equatable {
+    let status: String
+    let date: String?
+    let generated_at: String?
+    let novedades: [SearchItem]
+    let descubrir: [SearchItem]
+
+    enum CodingKeys: String, CodingKey {
+        case status, date, generated_at, novedades, descubrir
+    }
+
+    init(
+        status: String,
+        date: String? = nil,
+        generated_at: String? = nil,
+        novedades: [SearchItem] = [],
+        descubrir: [SearchItem] = []
+    ) {
+        self.status = status
+        self.date = date
+        self.generated_at = generated_at
+        self.novedades = novedades
+        self.descubrir = descubrir
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        status = try container.decode(String.self, forKey: .status)
+        date = try container.decodeIfPresent(String.self, forKey: .date)
+        generated_at = try container.decodeIfPresent(String.self, forKey: .generated_at)
+        novedades = try container.decodeIfPresent([SearchItem].self, forKey: .novedades) ?? []
+        descubrir = try container.decodeIfPresent([SearchItem].self, forKey: .descubrir) ?? []
+    }
+
+    var isGenerating: Bool {
+        status == "generando"
+    }
 }
 
 struct AlbumSummary: Decodable, Equatable, Identifiable {
@@ -639,6 +708,18 @@ final class APIClient {
         }
         var request = authorizedRequest(url: url)
         request.setValue("application/json", forHTTPHeaderField: "Accept")
+        return try await send(request)
+    }
+
+    func fetchMixes(_ summary: MixesRequest) async throws -> MixesResponse {
+        guard let url = APIClient.makeURL(configuration: configuration, path: "/api/v1/mixes") else {
+            throw APIClientError.invalidAddress
+        }
+        let body = try JSONEncoder().encode(summary)
+        var request = authorizedRequest(url: url, method: "POST")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = body
         return try await send(request)
     }
 

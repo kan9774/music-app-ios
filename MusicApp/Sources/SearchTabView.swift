@@ -20,6 +20,7 @@ struct SearchTabView: View {
     let youTubeEnabled: Bool
     let albumsEnabled: Bool
     let exploreEnabled: Bool
+    let mixesEnabled: Bool
     let onOpenPlayer: () -> Void
     let onOpenSettings: () -> Void
 
@@ -56,6 +57,7 @@ struct SearchTabView: View {
         youTubeEnabled: Bool,
         albumsEnabled: Bool,
         exploreEnabled: Bool,
+        mixesEnabled: Bool,
         onOpenPlayer: @escaping () -> Void,
         onOpenSettings: @escaping () -> Void
     ) {
@@ -65,6 +67,7 @@ struct SearchTabView: View {
         self.youTubeEnabled = youTubeEnabled
         self.albumsEnabled = albumsEnabled
         self.exploreEnabled = exploreEnabled
+        self.mixesEnabled = mixesEnabled
         self.onOpenPlayer = onOpenPlayer
         self.onOpenSettings = onOpenSettings
     }
@@ -203,7 +206,8 @@ struct SearchTabView: View {
                 ExploreHomeView(
                     configuration: configuration,
                     player: player,
-                    preview: explorePreview
+                    preview: explorePreview,
+                    mixesEnabled: mixesEnabled
                 )
             } else {
                 VStack(spacing: 10) {

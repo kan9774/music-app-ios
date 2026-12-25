@@ -62,6 +62,18 @@ final class YouTubeDownloadsManager: ObservableObject {
 
     @Published private(set) var requests: [String: YouTubeRequest] = [:]
     @Published private(set) var syncRequestToken = 0
+    @Published var autoPassToIPhone: Bool = false {
+        didSet {
+            guard oldValue != autoPassToIPhone else { return }
+            UserDefaults.standard.set(autoPassToIPhone, forKey: Self.autoPassKey)
+            if autoPassToIPhone {
+                resumeAwaitingDeviceTransfers()
+            }
+            schedulePollingIfNeeded()
+        }
+    }
+
+    private static let autoPassKey = "downloads.autoPassToIPhone"
 
     private var configuration: ServerConfiguration?
     private var youtubeEnabled = false
@@ -73,6 +85,9 @@ final class YouTubeDownloadsManager: ObservableObject {
     private let fileURL: URL
 
     private init() {
+        let storedAutoPass = (UserDefaults.standard.object(forKey: Self.autoPassKey) as? Bool) ?? false
+        _autoPassToIPhone = Published(initialValue: storedAutoPass)
+
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
         let directory = base.appendingPathComponent("YouTubeRequests", isDirectory: true)
@@ -445,7 +460,13 @@ final class YouTubeDownloadsManager: ObservableObject {
     // MARK: - Sondeo de la cola
 
     private func hasActiveRequests() -> Bool {
-        requests.values.contains { $0.phase != .error }
+        requests.values.contains { request in
+            guard request.phase != .error else { return false }
+            if request.phase == .awaitingDevice && !autoPassToIPhone {
+                return false
+            }
+            return true
+        }
     }
 
     private func schedulePollingIfNeeded() {
@@ -500,12 +521,14 @@ final class YouTubeDownloadsManager: ObservableObject {
     }
 
     private func resumeAwaitingDeviceTransfers() {
+        guard autoPassToIPhone else { return }
         for videoID in Array(requests.keys) {
             startDeviceTransferIfNeeded(videoID)
         }
     }
 
     private func startDeviceTransferIfNeeded(_ videoID: String) {
+        guard autoPassToIPhone else { return }
         guard var request = requests[videoID], request.phase == .awaitingDevice else { return }
         let trackID = request.trackID ?? videoID
         if DownloadsManager.shared.isDownloaded(trackID) || DownloadsManager.shared.isDownloaded(videoID) {
