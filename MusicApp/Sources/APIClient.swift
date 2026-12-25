@@ -24,6 +24,7 @@ struct ServerInfo: Decodable {
         let albums: Bool?
         let explore: Bool?
         let mixes: Bool?
+        let ranking: Bool?
     }
 
     struct Limits: Decodable {
@@ -208,6 +209,52 @@ struct SearchResponse: Decodable {
     let limit: Int?
     let items: [SearchItem]
     let page: Page?
+}
+
+/// Ítem del ranking musical de YouTube (`GET /api/v1/ranking`).
+struct RankingItem: Decodable, Equatable, Identifiable {
+    let video_id: String
+    let title: String
+    let channel: String?
+    let duration: Double?
+    let thumbnail: String?
+    let views: Int?
+    let in_library: Bool?
+
+    var id: String { video_id }
+
+    var displayChannel: String {
+        let value = channel?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return value.isEmpty ? "YouTube" : value
+    }
+
+    var displayTitle: String {
+        let value = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        return value.isEmpty ? video_id : value
+    }
+
+    var asSearchItem: SearchItem {
+        SearchItem(
+            video_id: video_id,
+            title: title,
+            channel: channel,
+            duration_seconds: duration,
+            thumbnail_url: thumbnail,
+            in_library: in_library,
+            queued: nil,
+            track_id: nil
+        )
+    }
+}
+
+struct RankingResponse: Decodable {
+    let updated_at: String?
+    let stale: Bool?
+    let songs: [RankingItem]?
+    let mixes: [RankingItem]?
+
+    var songItems: [RankingItem] { songs ?? [] }
+    var mixItems: [RankingItem] { mixes ?? [] }
 }
 
 struct MixArtistInput: Codable, Equatable {
@@ -472,6 +519,7 @@ enum APIClientError: LocalizedError {
     case rateLimited(retryAfter: Int?)
     case searchUnavailable
     case albumsUnavailable
+    case rankingUnavailable
     case serverMessage(String)
 
     var errorDescription: String? {
@@ -506,6 +554,8 @@ enum APIClientError: LocalizedError {
             return "La búsqueda en YouTube no está disponible en la PC en este momento."
         case .albumsUnavailable:
             return "La búsqueda de álbumes no está disponible en la PC en este momento."
+        case .rankingUnavailable:
+            return "El ranking musical no está disponible en la PC en este momento. Revisá que la clave de YouTube API esté configurada en el servidor."
         case .serverMessage(let message):
             return message
         }
@@ -758,6 +808,22 @@ final class APIClient {
             URLQueryItem(name: "offset", value: String(offset))
         ]
         guard let url = APIClient.makeURL(configuration: configuration, path: "/api/v1/search", queryItems: items) else {
+            throw APIClientError.invalidAddress
+        }
+        var request = authorizedRequest(url: url)
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        return try await send(request)
+    }
+
+    func fetchRanking(country: String) async throws -> RankingResponse {
+        let items = [
+            URLQueryItem(name: "country", value: country.uppercased())
+        ]
+        guard let url = APIClient.makeURL(
+            configuration: configuration,
+            path: "/api/v1/ranking",
+            queryItems: items
+        ) else {
             throw APIClientError.invalidAddress
         }
         var request = authorizedRequest(url: url)
@@ -1035,6 +1101,8 @@ final class APIClient {
             return .searchUnavailable
         case 503 where code == "albums_unavailable":
             return .albumsUnavailable
+        case 503 where code == "ranking_unavailable":
+            return .rankingUnavailable
         case 500...599:
             return .serverMessage(trimmed.isEmpty ? "El servidor tuvo un error interno." : trimmed)
         default:

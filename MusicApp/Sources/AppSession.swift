@@ -54,6 +54,10 @@ final class AppSession: ObservableObject {
         serverInfo?.capabilities?.mixes == true
     }
 
+    var rankingEnabled: Bool {
+        serverInfo?.capabilities?.ranking == true
+    }
+
     func refreshServerInfo() async {
         guard let configuration = configuration else { return }
         do {

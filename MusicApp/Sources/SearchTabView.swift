@@ -19,8 +19,7 @@ struct SearchTabView: View {
     @Binding var query: String
     let youTubeEnabled: Bool
     let albumsEnabled: Bool
-    let exploreEnabled: Bool
-    let mixesEnabled: Bool
+    let rankingEnabled: Bool
     let onOpenPlayer: () -> Void
     let onOpenSettings: () -> Void
 
@@ -28,7 +27,7 @@ struct SearchTabView: View {
     @ObservedObject private var downloads = DownloadsManager.shared
     @ObservedObject private var youTubeDownloads = YouTubeDownloadsManager.shared
     @ObservedObject private var network = NetworkMonitor.shared
-    @StateObject private var explorePreview = ExplorePreviewPlayer()
+    @StateObject private var rankingPreview = ExplorePreviewPlayer()
 
     @State private var filter: SearchFilter = .all
 
@@ -56,8 +55,7 @@ struct SearchTabView: View {
         query: Binding<String>,
         youTubeEnabled: Bool,
         albumsEnabled: Bool,
-        exploreEnabled: Bool,
-        mixesEnabled: Bool,
+        rankingEnabled: Bool,
         onOpenPlayer: @escaping () -> Void,
         onOpenSettings: @escaping () -> Void
     ) {
@@ -66,8 +64,7 @@ struct SearchTabView: View {
         _query = query
         self.youTubeEnabled = youTubeEnabled
         self.albumsEnabled = albumsEnabled
-        self.exploreEnabled = exploreEnabled
-        self.mixesEnabled = mixesEnabled
+        self.rankingEnabled = rankingEnabled
         self.onOpenPlayer = onOpenPlayer
         self.onOpenSettings = onOpenSettings
     }
@@ -120,7 +117,7 @@ struct SearchTabView: View {
                 AppBackground()
                 VStack(spacing: 0) {
                     TopSearchBar(text: $query, placeholder: "¿Qué querés escuchar?")
-                    if !trimmedQuery.isEmpty || !exploreEnabled {
+                    if !trimmedQuery.isEmpty {
                         filterChips
                     }
                     content
@@ -151,26 +148,26 @@ struct SearchTabView: View {
                 filter = .all
             }
         }
-        .onChange(of: exploreEnabled) { enabled in
+        .onChange(of: rankingEnabled) { enabled in
             if !enabled {
-                explorePreview.stop()
+                rankingPreview.stop()
             }
         }
         .onChange(of: player.state) { state in
             switch state {
             case .playing, .loading:
-                explorePreview.stop()
+                rankingPreview.stop()
             default:
                 break
             }
         }
         .onChange(of: scenePhase) { phase in
             if phase != .active {
-                explorePreview.stop()
+                rankingPreview.stop()
             }
         }
         .onDisappear {
-            explorePreview.stop()
+            rankingPreview.stop()
         }
     }
 
@@ -202,34 +199,12 @@ struct SearchTabView: View {
     @ViewBuilder
     private var content: some View {
         if trimmedQuery.isEmpty {
-            if exploreEnabled {
-                ExploreHomeView(
-                    configuration: configuration,
-                    player: player,
-                    preview: explorePreview,
-                    mixesEnabled: mixesEnabled
-                )
-            } else {
-                VStack(spacing: 10) {
-                    Image(systemName: "magnifyingglass")
-                        .font(.system(size: 34, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                    Text("Buscá canciones, álbumes, artistas o playlists.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                        .padding(.horizontal, 32)
-                    if youTubeEnabled || albumsEnabled {
-                        Text("Primero buscamos en tu biblioteca y en la PC, y también podés encontrar música para descargar.")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                            .multilineTextAlignment(.center)
-                            .padding(.horizontal, 32)
-                    }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .padding()
-            }
+            RankingView(
+                configuration: configuration,
+                player: player,
+                preview: rankingPreview,
+                rankingEnabled: rankingEnabled
+            )
         } else {
             searchList
         }

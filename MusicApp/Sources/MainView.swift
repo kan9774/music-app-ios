@@ -64,8 +64,7 @@ struct MainView: View {
                 query: $searchQuery,
                 youTubeEnabled: session.youTubeEnabled,
                 albumsEnabled: session.albumsEnabled,
-                exploreEnabled: session.exploreEnabled,
-                mixesEnabled: session.mixesEnabled,
+                rankingEnabled: session.rankingEnabled,
                 onOpenPlayer: { showPlayer = true },
                 onOpenSettings: { showSettings = true }
             )
