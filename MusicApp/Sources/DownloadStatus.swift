@@ -236,6 +236,26 @@ enum DownloadStatusAction {
             youTube.cancel(videoID: videoID)
         }
     }
+
+    /// Descarga en lote desde una mezcla de Explorar. Respeta
+    /// «Pasar al iPhone automáticamente»: los temas que ya están en la PC solo
+    /// se pasan al iPhone si el ajuste está activado; si no, quedan en la PC
+    /// esperando que se toque el ícono de sincronizar en cada tema.
+    static func performBatchDownload(
+        for item: SearchItem,
+        libraryTrack: Track?,
+        status: TrackDownloadStatus
+    ) {
+        switch status {
+        case .both, .inProgress:
+            return
+        case .inLibraryOnly:
+            guard YouTubeDownloadsManager.shared.autoPassToIPhone else { return }
+            perform(for: item, libraryTrack: libraryTrack, status: status)
+        case .notInLibrary, .pending, .error:
+            perform(for: item, libraryTrack: libraryTrack, status: status)
+        }
+    }
 }
 
 struct DownloadStatusControl: View {

@@ -76,7 +76,7 @@ struct ExploreHomeView: View {
     @ViewBuilder
     private var mixesBlock: some View {
         if let snapshot = mixes.snapshot {
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 12) {
                 if mixes.isRefreshing || mixes.isGenerating {
                     HStack(spacing: 8) {
                         ProgressView()
@@ -88,18 +88,21 @@ struct ExploreHomeView: View {
                     }
                 }
 
-                mixesSection(
-                    title: "Novedades para vos",
-                    systemImage: "sparkles",
-                    items: snapshot.novedades,
-                    emptyText: "Por ahora no hay temas nuevos de tus artistas."
-                )
-                mixesSection(
-                    title: "Para descubrir",
-                    systemImage: "safari",
-                    items: snapshot.descubrir,
-                    emptyText: "Por ahora no encontramos artistas nuevos para tus géneros."
-                )
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(alignment: .top, spacing: 14) {
+                        mixesCard(
+                            title: "Novedades para vos",
+                            subtitle: "Lo nuevo de tus artistas",
+                            items: snapshot.novedades
+                        )
+                        mixesCard(
+                            title: "Para descubrir",
+                            subtitle: "Artistas nuevos para tus géneros",
+                            items: snapshot.descubrir
+                        )
+                    }
+                    .padding(.vertical, 2)
+                }
 
                 if let message = mixes.errorMessage {
                     mixesError(message)
@@ -138,70 +141,28 @@ struct ExploreHomeView: View {
         }
     }
 
-    private func mixesSection(
+    private func mixesCard(
         title: String,
-        systemImage: String,
-        items: [SearchItem],
-        emptyText: String
+        subtitle: String,
+        items: [SearchItem]
     ) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 6) {
-                Image(systemName: systemImage)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(theme.accent.color)
-                Text(title)
-                    .font(.title3.weight(.bold))
-                    .foregroundStyle(.white)
-            }
-
-            if items.isEmpty {
-                Text(emptyText)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(14)
-                    .background(
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .fill(Color.appSurface)
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .stroke(Color.appLine, lineWidth: 1)
-                    )
-            } else {
-                VStack(spacing: 0) {
-                    ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                        if index > 0 {
-                            Divider()
-                                .overlay(Color.appLine)
-                                .padding(.leading, 60)
-                        }
-                        ExploreResultRow(
-                            item: item,
-                            configuration: configuration,
-                            preview: preview
-                        ) {
-                            preview.toggle(
-                                videoID: item.video_id,
-                                duration: item.duration_seconds,
-                                configuration: configuration
-                            ) {
-                                player.pause()
-                            }
-                        }
-                        .padding(.horizontal, 12)
-                    }
-                }
-                .background(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(Color.appSurface)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .stroke(Color.appLine, lineWidth: 1)
-                )
-            }
+        NavigationLink {
+            ExploreMixDetailView(
+                title: title,
+                subtitle: subtitle,
+                items: items,
+                configuration: configuration,
+                player: player,
+                preview: preview
+            )
+        } label: {
+            ExploreMixCard(
+                title: title,
+                subtitle: subtitle,
+                items: items
+            )
         }
+        .buttonStyle(.plain)
     }
 
     private func mixesHint(icon: String, text: String) -> some View {
@@ -743,26 +704,7 @@ private struct ExploreResultRow: View {
     }
 
     private var libraryTrack: Track? {
-        if let trackID = item.track_id, let track = catalog.track(id: trackID) {
-            return track
-        }
-        if let track = catalog.track(id: item.video_id) {
-            return track
-        }
-        guard item.in_library == true else { return nil }
-        let wantedTitle = Self.normalize(item.displayTitle)
-        let wantedChannel = Self.normalize(item.displayChannel)
-        return catalog.tracks.first { track in
-            guard Self.normalize(track.title) == wantedTitle else { return false }
-            if wantedChannel.isEmpty { return true }
-            return Self.normalize(track.displayArtist) == wantedChannel
-        } ?? catalog.tracks.first { Self.normalize($0.title) == wantedTitle }
-    }
-
-    private static func normalize(_ text: String) -> String {
-        text
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)
+        exploreLibraryTrack(for: item)
     }
 
     private var info: some View {
@@ -819,5 +761,554 @@ private struct ExploreResultRow: View {
                 .foregroundStyle(.secondary)
         }
         .frame(width: 48, height: 48)
+    }
+}
+
+private func exploreLibraryTrack(for item: SearchItem) -> Track? {
+    let catalog = LocalCatalog.shared
+    if let trackID = item.track_id, let track = catalog.track(id: trackID) {
+        return track
+    }
+    if let track = catalog.track(id: item.video_id) {
+        return track
+    }
+    guard item.in_library == true else { return nil }
+    let wantedTitle = exploreNormalize(item.displayTitle)
+    let wantedChannel = exploreNormalize(item.displayChannel)
+    return catalog.tracks.first { track in
+        guard exploreNormalize(track.title) == wantedTitle else { return false }
+        if wantedChannel.isEmpty { return true }
+        return exploreNormalize(track.displayArtist) == wantedChannel
+    } ?? catalog.tracks.first { exploreNormalize($0.title) == wantedTitle }
+}
+
+private func exploreNormalize(_ text: String) -> String {
+    text
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+        .folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)
+}
+
+// MARK: - Tarjetas de mixes y detalle
+
+private struct ExploreMixCard: View {
+    let title: String
+    let subtitle: String
+    let items: [SearchItem]
+
+    private let cardSize: CGFloat = 160
+
+    private var countText: String {
+        items.count == 1 ? "1 tema" : "\(items.count) temas"
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ZStack(alignment: .bottomLeading) {
+                MixCollageView(items: items, size: cardSize, cornerRadius: 0)
+
+                LinearGradient(
+                    colors: [Color.clear, Color.black.opacity(0.72)],
+                    startPoint: .center,
+                    endPoint: .bottom
+                )
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.headline.weight(.bold))
+                        .foregroundStyle(.white)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                    Text(countText)
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(.white.opacity(0.8))
+                }
+                .padding(12)
+            }
+            .frame(width: cardSize, height: cardSize)
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .stroke(Color.appLine, lineWidth: 1)
+            )
+
+            Text(subtitle)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+                .multilineTextAlignment(.leading)
+                .frame(width: cardSize, alignment: .leading)
+        }
+        .frame(width: cardSize, alignment: .leading)
+        .contentShape(Rectangle())
+    }
+}
+
+private struct MixCollageView: View {
+    let items: [SearchItem]
+    let size: CGFloat
+    let cornerRadius: CGFloat
+
+    private let gap: CGFloat = 2
+
+    var body: some View {
+        let tileSize = (size - gap) / 2
+        VStack(spacing: gap) {
+            HStack(spacing: gap) {
+                tile(0, size: tileSize)
+                tile(1, size: tileSize)
+            }
+            HStack(spacing: gap) {
+                tile(2, size: tileSize)
+                tile(3, size: tileSize)
+            }
+        }
+        .frame(width: size, height: size)
+        .background(Color.appSurface)
+        .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+    }
+
+    @ViewBuilder
+    private func tile(_ index: Int, size: CGFloat) -> some View {
+        if index < items.count,
+           let raw = items[index].thumbnail_url,
+           !raw.isEmpty {
+            RemoteArtworkImage(urlString: raw, displaySize: size, cornerRadius: 0)
+        } else {
+            ZStack {
+                Color.appSurface
+                Image(systemName: "music.note")
+                    .font(.system(size: max(14, size * 0.3), weight: .semibold))
+                    .foregroundStyle(.secondary)
+            }
+            .frame(width: size, height: size)
+        }
+    }
+}
+
+private struct ExploreMixDetailView: View {
+    @EnvironmentObject private var theme: ThemeStore
+    let title: String
+    let subtitle: String
+    let items: [SearchItem]
+    let configuration: ServerConfiguration
+    @ObservedObject var player: AudioPlayerModel
+    @ObservedObject var preview: ExplorePreviewPlayer
+
+    @State private var isSelecting = false
+    @State private var selectedIDs: Set<String> = []
+
+    private let coverSize: CGFloat = 230
+
+    private var countText: String {
+        items.count == 1 ? "1 tema" : "\(items.count) temas"
+    }
+
+    private var headerSubtitle: String {
+        subtitle.isEmpty ? countText : "\(countText) · \(subtitle)"
+    }
+
+    private var allSelected: Bool {
+        !items.isEmpty && items.allSatisfy { selectedIDs.contains($0.video_id) }
+    }
+
+    var body: some View {
+        ZStack {
+            AppBackground()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    DetailHeroHeader(title: title, subtitle: headerSubtitle) {
+                        MixCollageView(items: items, size: coverSize, cornerRadius: 14)
+                            .shadow(color: Color.appShadow, radius: 18, y: 10)
+                    } actions: {
+                        EmptyView()
+                    }
+
+                    if let message = preview.errorMessage {
+                        previewErrorBanner(message)
+                    }
+
+                    if items.isEmpty {
+                        Text("Por ahora no hay temas en esta mezcla.")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(14)
+                            .background(
+                                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                    .fill(Color.appSurface)
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                    .stroke(Color.appLine, lineWidth: 1)
+                            )
+                    } else {
+                        trackList
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+                .padding(.bottom, 24)
+            }
+        }
+        .navigationTitle(title)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(Color.appBackground, for: .navigationBar)
+        .toolbarBackground(.visible, for: .navigationBar)
+        .toolbarColorScheme(.dark, for: .navigationBar)
+        .toolbar {
+            ToolbarItem(placement: .navigationBarTrailing) {
+                Button {
+                    toggleSelectionMode()
+                } label: {
+                    Text(isSelecting ? "Cancelar" : "Seleccionar")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(theme.accent.color)
+                }
+            }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if isSelecting {
+                selectionBar
+            }
+        }
+        .onDisappear {
+            preview.stop()
+        }
+    }
+
+    private var trackList: some View {
+        VStack(spacing: 0) {
+            ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                if index > 0 {
+                    Divider()
+                        .overlay(Color.appLine)
+                        .padding(.leading, isSelecting ? 40 : 12)
+                }
+                ExploreMixTrackRow(
+                    item: item,
+                    configuration: configuration,
+                    preview: preview,
+                    isSelecting: isSelecting,
+                    isSelected: selectedIDs.contains(item.video_id),
+                    onPreview: { togglePreview(item) },
+                    onToggleSelect: { toggleSelection(item.video_id) }
+                )
+                .padding(.horizontal, 12)
+            }
+        }
+        .background(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(Color.appSurface)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .stroke(Color.appLine, lineWidth: 1)
+        )
+    }
+
+    private var selectionBar: some View {
+        HStack(spacing: 12) {
+            Button {
+                toggleAllSelection()
+            } label: {
+                Text("Todos")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(theme.accent.color)
+                    .padding(.vertical, 10)
+                    .padding(.horizontal, 4)
+            }
+            .buttonStyle(.plain)
+            .disabled(items.isEmpty)
+
+            Text("\(selectedIDs.count) \(selectedIDs.count == 1 ? "seleccionado" : "seleccionados")")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+
+            Spacer(minLength: 8)
+
+            Button {
+                downloadSelected()
+            } label: {
+                Text("Descargar (\(selectedIDs.count))")
+            }
+            .buttonStyle(CompactButtonStyle())
+            .disabled(selectedIDs.isEmpty)
+            .opacity(selectedIDs.isEmpty ? 0.45 : 1)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .background(
+            Color.appSurface
+                .ignoresSafeArea(edges: .bottom)
+        )
+        .overlay(alignment: .top) {
+            Divider().overlay(Color.appLine)
+        }
+    }
+
+    private func previewErrorBanner(_ message: String) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundStyle(Color.appWarning)
+            Text(message)
+                .font(.footnote)
+                .foregroundStyle(Color.appError)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(Color.appError.opacity(0.08))
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+
+    private func toggleSelectionMode() {
+        preview.stop()
+        isSelecting.toggle()
+        if !isSelecting {
+            selectedIDs.removeAll()
+        }
+    }
+
+    private func toggleAllSelection() {
+        if allSelected {
+            selectedIDs.removeAll()
+        } else {
+            selectedIDs = Set(items.map { $0.video_id })
+        }
+    }
+
+    private func toggleSelection(_ videoID: String) {
+        if selectedIDs.contains(videoID) {
+            selectedIDs.remove(videoID)
+        } else {
+            selectedIDs.insert(videoID)
+        }
+    }
+
+    private func togglePreview(_ item: SearchItem) {
+        guard !isSelecting else { return }
+        preview.toggle(
+            videoID: item.video_id,
+            duration: item.duration_seconds,
+            configuration: configuration
+        ) {
+            player.pause()
+        }
+    }
+
+    private func downloadSelected() {
+        let selectedItems = items.filter { selectedIDs.contains($0.video_id) }
+        for item in selectedItems {
+            let track = exploreLibraryTrack(for: item)
+            let status = DownloadStatusResolver.status(for: item, libraryTrack: track)
+            DownloadStatusAction.performBatchDownload(
+                for: item,
+                libraryTrack: track,
+                status: status
+            )
+        }
+        preview.stop()
+        selectedIDs.removeAll()
+        isSelecting = false
+    }
+}
+
+private struct ExploreMixTrackRow: View {
+    @EnvironmentObject private var theme: ThemeStore
+    let item: SearchItem
+    let configuration: ServerConfiguration
+    @ObservedObject var preview: ExplorePreviewPlayer
+    let isSelecting: Bool
+    let isSelected: Bool
+    let onPreview: () -> Void
+    let onToggleSelect: () -> Void
+
+    @ObservedObject private var catalog = LocalCatalog.shared
+    @ObservedObject private var downloads = DownloadsManager.shared
+    @ObservedObject private var youTubeDownloads = YouTubeDownloadsManager.shared
+
+    private var libraryTrack: Track? {
+        exploreLibraryTrack(for: item)
+    }
+
+    private var status: TrackDownloadStatus {
+        DownloadStatusResolver.status(for: item, libraryTrack: libraryTrack)
+    }
+
+    private var isPreviewing: Bool {
+        preview.isActive(item.video_id)
+    }
+
+    private var isPreviewLoading: Bool {
+        isPreviewing && preview.isLoading
+    }
+
+    private var previewAccessibilityLabel: String {
+        if isPreviewLoading {
+            return "Cargando preescucha de \(item.displayTitle). Tocar para detener"
+        }
+        if isPreviewing {
+            return "Detener preescucha de \(item.displayTitle)"
+        }
+        return "Escuchar 30 segundos de \(item.displayTitle)"
+    }
+
+    var body: some View {
+        Group {
+            if isSelecting {
+                Button(action: onToggleSelect) {
+                    selectionContent
+                }
+                .buttonStyle(.plain)
+            } else {
+                normalContent
+            }
+        }
+        .padding(.vertical, 4)
+    }
+
+    private var normalContent: some View {
+        HStack(spacing: 8) {
+            Button(action: onPreview) {
+                HStack(spacing: 12) {
+                    thumbnail
+                    info
+                    Spacer(minLength: 4)
+                    previewIcon
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(previewAccessibilityLabel)
+
+            if let track = libraryTrack {
+                LikeButton(track: track, iconSize: 18, width: 32, height: 44)
+            }
+
+            DownloadStatusControl(status: status, showLabel: true) {
+                DownloadStatusAction.perform(for: item, libraryTrack: libraryTrack, status: status)
+            }
+        }
+    }
+
+    private var selectionContent: some View {
+        HStack(spacing: 12) {
+            Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                .font(.title3)
+                .foregroundStyle(isSelected ? theme.accent.color : Color.secondary)
+                .frame(width: 28)
+            thumbnail
+            info
+            Spacer(minLength: 4)
+            if let text = statusText {
+                Text(text)
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(statusColor)
+                    .lineLimit(1)
+            }
+        }
+        .contentShape(Rectangle())
+    }
+
+    @ViewBuilder
+    private var previewIcon: some View {
+        Group {
+            if isPreviewLoading {
+                ProgressView()
+                    .tint(theme.accent.color)
+            } else if isPreviewing {
+                Image(systemName: "stop.circle.fill")
+                    .font(.title3)
+                    .foregroundStyle(theme.accent.color)
+            } else {
+                Image(systemName: "play.circle")
+                    .font(.title3)
+                    .foregroundStyle(.white.opacity(0.85))
+            }
+        }
+        .frame(minWidth: 34, minHeight: 44)
+    }
+
+    private var info: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(item.displayTitle)
+                .font(.body)
+                .foregroundStyle(.white)
+                .lineLimit(2)
+            HStack(spacing: 6) {
+                Text(item.displayChannel)
+                if let duration = item.duration_seconds {
+                    Text("·")
+                    Text(duration.formattedDuration)
+                        .monospacedDigit()
+                }
+            }
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder
+    private var thumbnail: some View {
+        if let raw = item.thumbnail_url, let url = URL(string: raw) {
+            AsyncImage(url: url) { phase in
+                switch phase {
+                case .success(let image):
+                    image
+                        .resizable()
+                        .scaledToFill()
+                default:
+                    thumbnailPlaceholder
+                }
+            }
+            .frame(width: 48, height: 48)
+            .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+        } else {
+            thumbnailPlaceholder
+        }
+    }
+
+    private var thumbnailPlaceholder: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                .fill(Color.appSurfaceElevated)
+            Image(systemName: "music.note")
+                .font(.body.weight(.semibold))
+                .foregroundStyle(.secondary)
+        }
+        .frame(width: 48, height: 48)
+    }
+
+    private var statusText: String? {
+        switch status {
+        case .both:
+            return "Descargado"
+        case .inLibraryOnly:
+            return "En la PC"
+        case .pending:
+            return "Pendiente"
+        case .inProgress(let progress):
+            if let progress = progress, progress > 0 {
+                return "\(Int((min(max(progress, 0), 1) * 100).rounded()))%"
+            }
+            return "En curso"
+        case .error:
+            return "Error"
+        case .notInLibrary:
+            return "Sin descargar"
+        }
+    }
+
+    private var statusColor: Color {
+        switch status {
+        case .both:
+            return Color.appSuccess
+        case .error:
+            return Color.appError
+        default:
+            return .secondary
+        }
     }
 }
