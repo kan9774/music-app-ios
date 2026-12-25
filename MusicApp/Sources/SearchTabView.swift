@@ -1,15 +1,5 @@
 import SwiftUI
 
-private enum SearchFilter: String, CaseIterable, Equatable, Identifiable {
-    case all = "Todo"
-    case songs = "Canciones"
-    case albums = "Álbumes"
-    case artists = "Artistas"
-    case playlists = "Playlists"
-
-    var id: String { rawValue }
-}
-
 struct SearchTabView: View {
     @EnvironmentObject private var theme: ThemeStore
     @Environment(\.scenePhase) private var scenePhase
@@ -29,14 +19,13 @@ struct SearchTabView: View {
     @ObservedObject private var network = NetworkMonitor.shared
     @StateObject private var rankingPreview = ExplorePreviewPlayer()
 
-    @State private var filter: SearchFilter = .all
-
     @State private var youTubeResults: [SearchItem] = []
     @State private var youTubeError: String?
     @State private var youTubeLoadMoreError: String?
     @State private var isLoadingYouTube = false
     @State private var isLoadingMore = false
     @State private var youTubeHasMore = false
+    @State private var youTubeLoadedCount = 0
     @State private var activeSearchToken = 0
     @State private var lastYouTubeRequestAt: Date?
 
@@ -73,10 +62,6 @@ struct SearchTabView: View {
         query.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    private var libraryResults: [Track] {
-        catalog.searchTracks(trimmedQuery)
-    }
-
     private var localArtists: [CatalogCollection] {
         let tokens = queryTokens
         guard !tokens.isEmpty else { return [] }
@@ -85,22 +70,10 @@ struct SearchTabView: View {
         }
     }
 
-    private var playlistResults: [UserList] {
-        let tokens = queryTokens
-        guard !tokens.isEmpty else { return [] }
-        return catalog.lists.filter { userList in
-            matches([userList.name], tokens: tokens)
-        }
-    }
-
     private var queryTokens: [String] {
         Self.fold(trimmedQuery)
             .split(whereSeparator: { $0.isWhitespace })
             .map(String.init)
-    }
-
-    private var availableFilters: [SearchFilter] {
-        albumsEnabled ? SearchFilter.allCases : SearchFilter.allCases.filter { $0 != .albums }
     }
 
     private var searchKey: String {
@@ -117,9 +90,6 @@ struct SearchTabView: View {
                 AppBackground()
                 VStack(spacing: 0) {
                     TopSearchBar(text: $query, placeholder: "¿Qué querés escuchar?")
-                    if !trimmedQuery.isEmpty {
-                        filterChips
-                    }
                     content
                 }
             }
@@ -142,11 +112,6 @@ struct SearchTabView: View {
         }
         .task(id: albumSearchKey) {
             await scheduleAlbumSearch()
-        }
-        .onChange(of: albumsEnabled) { enabled in
-            if !enabled && filter == .albums {
-                filter = .all
-            }
         }
         .onChange(of: rankingEnabled) { enabled in
             if !enabled {
@@ -171,31 +136,6 @@ struct SearchTabView: View {
         }
     }
 
-    private var filterChips: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(availableFilters) { item in
-                    Button {
-                        filter = item
-                    } label: {
-                        Text(item.rawValue)
-                            .font(.footnote.weight(.semibold))
-                            .foregroundStyle(filter == item ? Color.appOnAccent : Color.white)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 8)
-                            .background(
-                                Capsule().fill(filter == item ? theme.accent.color : Color.appSurfaceElevated)
-                            )
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 8)
-        }
-        .background(Color.appBackground)
-    }
-
     @ViewBuilder
     private var content: some View {
         if trimmedQuery.isEmpty {
@@ -212,70 +152,28 @@ struct SearchTabView: View {
 
     @ViewBuilder
     private var searchList: some View {
-        switch filter {
-        case .all:
-            List {
-                if !libraryResults.isEmpty {
-                    librarySection
-                }
-                if albumsEnabled && hasAlbumSectionContent {
-                    albumsSection
-                }
-                if !localArtists.isEmpty {
-                    artistsSection
-                }
-                if !playlistResults.isEmpty {
-                    playlistsSection
-                }
-                if youTubeEnabled && hasYouTubeSectionContent {
-                    youTubeSection
-                }
-                if !hasAnyResultContent && !isLoadingAnything {
-                    Text("No se encontraron resultados.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.vertical, 8)
-                        .listRowBackground(Color.clear)
-                }
+        List {
+            if youTubeEnabled {
+                youTubeSection
             }
-            .listStyle(.plain)
-            .scrollContentBackground(.hidden)
-            .scrollDismissesKeyboard(.immediately)
-        case .songs:
-            List {
-                librarySection
-                if youTubeEnabled {
-                    youTubeSection
-                }
-            }
-            .listStyle(.plain)
-            .scrollContentBackground(.hidden)
-            .scrollDismissesKeyboard(.immediately)
-        case .albums:
-            List {
-                if albumsEnabled {
-                    albumsSection
-                }
-            }
-            .listStyle(.plain)
-            .scrollContentBackground(.hidden)
-            .scrollDismissesKeyboard(.immediately)
-        case .artists:
-            List {
+            if !localArtists.isEmpty {
                 artistsSection
             }
-            .listStyle(.plain)
-            .scrollContentBackground(.hidden)
-            .scrollDismissesKeyboard(.immediately)
-        case .playlists:
-            List {
-                playlistsSection
+            if albumsEnabled {
+                albumSections
             }
-            .listStyle(.plain)
-            .scrollContentBackground(.hidden)
-            .scrollDismissesKeyboard(.immediately)
+            if !hasAnyResultContent && !isLoadingAnything {
+                Text("No se encontraron resultados.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.vertical, 8)
+                    .listRowBackground(Color.clear)
+            }
         }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .scrollDismissesKeyboard(.immediately)
     }
 
     private var hasAlbumSectionContent: Bool {
@@ -299,135 +197,116 @@ struct SearchTabView: View {
     }
 
     private var hasAnyResultContent: Bool {
-        !libraryResults.isEmpty
-            || !localArtists.isEmpty
-            || !playlistResults.isEmpty
+        !localArtists.isEmpty
             || hasAlbumSectionContent
             || hasYouTubeSectionContent
     }
 
-    private var librarySection: some View {
-        Section {
-            if libraryResults.isEmpty {
-                Text("No se encontraron temas en tu biblioteca.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .listRowBackground(Color.clear)
-            } else {
-                ForEach(Array(libraryResults.enumerated()), id: \.element.id) { index, track in
-                    TrackRow(
-                        track: track,
-                        configuration: configuration,
-                        player: player,
-                        showDownloadStatusLabel: true
-                    ) {
-                        player.play(
-                            tracks: libraryResults,
-                            startAt: index,
-                            configuration: configuration,
-                            title: "Buscar"
-                        )
-                    }
-                    .listRowBackground(Color.clear)
-                }
-            }
-        } header: {
-            sectionHeader("En tu biblioteca")
-        }
-    }
-
-    private var albumsSection: some View {
-        Section {
-            albumsSectionContent
-        } header: {
-            sectionHeader("Álbumes")
-        }
-    }
-
     @ViewBuilder
-    private var albumsSectionContent: some View {
+    private var albumSections: some View {
         if isLoadingAlbums && albumResults.isEmpty {
-            HStack(spacing: 10) {
-                ProgressView()
-                    .tint(theme.accent.color)
-                Text("Buscando álbumes…")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            }
-            .padding(.vertical, 6)
-            .listRowBackground(Color.clear)
-        } else if let error = albumError, albumResults.isEmpty {
-            VStack(alignment: .leading, spacing: 8) {
-                Text(error)
-                    .font(.footnote)
-                    .foregroundStyle(Color.appError)
-                    .fixedSize(horizontal: false, vertical: true)
-                Button("Reintentar") {
-                    Task { await retryAlbumSearch() }
-                }
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(theme.accent.color)
-                .buttonStyle(.plain)
-            }
-            .padding(.vertical, 4)
-            .listRowBackground(Color.clear)
-        } else if albumResults.isEmpty {
-            Text("No se encontraron álbumes.")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .listRowBackground(Color.clear)
-        } else {
-            ForEach(albumOnlyResults) { album in
-                albumLink(album)
-            }
-
-            if !singleAlbumResults.isEmpty {
-                if !albumOnlyResults.isEmpty {
-                    Text("Sencillos")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                        .textCase(.uppercase)
-                        .padding(.top, 8)
-                        .listRowBackground(Color.clear)
-                }
-                ForEach(singleAlbumResults) { album in
-                    albumLink(album)
-                }
-            }
-
-            if isLoadingMoreAlbums {
-                HStack {
-                    Spacer()
+            Section {
+                HStack(spacing: 10) {
                     ProgressView()
                         .tint(theme.accent.color)
-                    Spacer()
+                    Text("Buscando álbumes…")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
                 }
+                .padding(.vertical, 6)
                 .listRowBackground(Color.clear)
-            } else if let error = albumLoadMoreError {
-                VStack(alignment: .leading, spacing: 6) {
+            } header: {
+                sectionHeader("Álbumes")
+            }
+        } else if let error = albumError, albumResults.isEmpty {
+            Section {
+                VStack(alignment: .leading, spacing: 8) {
                     Text(error)
                         .font(.footnote)
                         .foregroundStyle(Color.appError)
+                        .fixedSize(horizontal: false, vertical: true)
                     Button("Reintentar") {
-                        Task { await loadMoreAlbums() }
+                        Task { await retryAlbumSearch() }
                     }
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(theme.accent.color)
                     .buttonStyle(.plain)
                 }
+                .padding(.vertical, 4)
                 .listRowBackground(Color.clear)
-            } else if albumsHasMore {
-                Button {
-                    Task { await loadMoreAlbums() }
-                } label: {
-                    Text("Cargar más álbumes")
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(theme.accent.color)
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.plain)
-                .listRowBackground(Color.clear)
+            } header: {
+                sectionHeader("Álbumes")
             }
+        } else if albumResults.isEmpty {
+            Section {
+                Text("No se encontraron álbumes.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .listRowBackground(Color.clear)
+            } header: {
+                sectionHeader("Álbumes")
+            }
+        } else {
+            if !singleAlbumResults.isEmpty {
+                Section {
+                    ForEach(singleAlbumResults) { album in
+                        albumLink(album)
+                    }
+                } header: {
+                    sectionHeader("Sencillos")
+                }
+            }
+            if !albumOnlyResults.isEmpty {
+                Section {
+                    ForEach(albumOnlyResults) { album in
+                        albumLink(album)
+                    }
+                } header: {
+                    sectionHeader("Álbumes")
+                }
+            }
+            if isLoadingMoreAlbums || albumLoadMoreError != nil || albumsHasMore {
+                Section {
+                    albumPaginationContent
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var albumPaginationContent: some View {
+        if isLoadingMoreAlbums {
+            HStack {
+                Spacer()
+                ProgressView()
+                    .tint(theme.accent.color)
+                Spacer()
+            }
+            .listRowBackground(Color.clear)
+        } else if let error = albumLoadMoreError {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(error)
+                    .font(.footnote)
+                    .foregroundStyle(Color.appError)
+                Button("Reintentar") {
+                    Task { await loadMoreAlbums() }
+                }
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(theme.accent.color)
+                .buttonStyle(.plain)
+            }
+            .listRowBackground(Color.clear)
+        } else if albumsHasMore {
+            Button {
+                Task { await loadMoreAlbums() }
+            } label: {
+                Text("Cargar más álbumes")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(theme.accent.color)
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.plain)
+            .listRowBackground(Color.clear)
         }
     }
 
@@ -446,63 +325,25 @@ struct SearchTabView: View {
 
     private var artistsSection: some View {
         Section {
-            if localArtists.isEmpty {
-                Text("No se encontraron artistas en tu biblioteca.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .listRowBackground(Color.clear)
-            } else {
-                ForEach(localArtists) { artist in
-                    NavigationLink {
-                        CatalogCollectionView(
-                            collection: artist,
-                            configuration: configuration,
-                            player: player
-                        )
-                    } label: {
-                        LibraryRow(
-                            track: artist.coverTrack,
-                            title: artist.title,
-                            subtitle: trackCountText(artist.tracks.count),
-                            configuration: configuration
-                        )
-                    }
-                    .listRowBackground(Color.clear)
+            ForEach(localArtists) { artist in
+                NavigationLink {
+                    CatalogCollectionView(
+                        collection: artist,
+                        configuration: configuration,
+                        player: player
+                    )
+                } label: {
+                    LibraryRow(
+                        track: artist.coverTrack,
+                        title: artist.title,
+                        subtitle: trackCountText(artist.tracks.count),
+                        configuration: configuration
+                    )
                 }
+                .listRowBackground(Color.clear)
             }
         } header: {
             sectionHeader("Artistas")
-        }
-    }
-
-    private var playlistsSection: some View {
-        Section {
-            if playlistResults.isEmpty {
-                Text("No se encontraron playlists.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .listRowBackground(Color.clear)
-            } else {
-                ForEach(playlistResults) { userList in
-                    NavigationLink {
-                        ListDetailView(
-                            userList: userList,
-                            configuration: configuration,
-                            player: player
-                        )
-                    } label: {
-                        PlaylistLibraryRow(
-                            userList: userList,
-                            tracks: catalog.tracks(inList: userList.id),
-                            subtitle: trackCountText(userList.track_count),
-                            configuration: configuration
-                        )
-                    }
-                    .listRowBackground(Color.clear)
-                }
-            }
-        } header: {
-            sectionHeader("Playlists")
         }
     }
 
@@ -516,6 +357,13 @@ struct SearchTabView: View {
 
     @ViewBuilder
     private var youTubeSectionContent: some View {
+        if let message = rankingPreview.errorMessage {
+            Text(message)
+                .font(.footnote)
+                .foregroundStyle(Color.appError)
+                .listRowBackground(Color.clear)
+        }
+
         if isLoadingYouTube && youTubeResults.isEmpty {
             HStack(spacing: 10) {
                 ProgressView()
@@ -540,28 +388,39 @@ struct SearchTabView: View {
             }
             .padding(.vertical, 4)
             .listRowBackground(Color.clear)
-        } else if youTubeResults.isEmpty {
-            Text("No se encontraron resultados en YouTube.")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .listRowBackground(Color.clear)
         } else {
-            ForEach(youTubeResults) { item in
-                let matchedTrack = libraryTrack(for: item)
-                YouTubeSearchRow(
-                    item: item,
-                    configuration: configuration,
-                    libraryTrack: matchedTrack
-                ) {
-                    guard let track = matchedTrack else { return }
-                    player.play(
-                        tracks: [track],
-                        startAt: 0,
+            if youTubeResults.isEmpty {
+                Text("No hay temas para descargar.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .listRowBackground(Color.clear)
+            } else {
+                ForEach(youTubeResults) { item in
+                    let matchedTrack = libraryTrack(for: item)
+                    YouTubeSearchRow(
+                        item: item,
                         configuration: configuration,
-                        title: "Buscar"
-                    )
+                        libraryTrack: matchedTrack,
+                        preview: rankingPreview
+                    ) {
+                        guard let track = matchedTrack else { return }
+                        player.play(
+                            tracks: [track],
+                            startAt: 0,
+                            configuration: configuration,
+                            title: "Buscar"
+                        )
+                    } onPreview: {
+                        rankingPreview.toggle(
+                            videoID: item.video_id,
+                            duration: item.duration_seconds,
+                            configuration: configuration
+                        ) {
+                            player.pause()
+                        }
+                    }
+                    .listRowBackground(Color.clear)
                 }
-                .listRowBackground(Color.clear)
             }
 
             if isLoadingMore {
@@ -628,6 +487,13 @@ struct SearchTabView: View {
         } ?? catalog.tracks.first { Self.normalize($0.title) == wantedTitle }
     }
 
+    private func isInLibrary(_ item: SearchItem) -> Bool {
+        if item.in_library == true || item.track_id != nil {
+            return true
+        }
+        return libraryTrack(for: item) != nil
+    }
+
     private static func normalize(_ text: String) -> String {
         text
             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -651,6 +517,7 @@ struct SearchTabView: View {
     @MainActor
     private func scheduleSearch() async {
         let trimmed = trimmedQuery
+        rankingPreview.stop()
         activeSearchToken += 1
         let token = activeSearchToken
         youTubeError = nil
@@ -661,12 +528,14 @@ struct SearchTabView: View {
             youTubeResults = []
             isLoadingYouTube = false
             youTubeHasMore = false
+            youTubeLoadedCount = 0
             return
         }
 
         let searchText = String(trimmed.prefix(200))
         isLoadingYouTube = true
         youTubeHasMore = false
+        youTubeLoadedCount = 0
 
         // Pequeño debounce para no buscar en cada tecla.
         try? await Task.sleep(nanoseconds: 550_000_000)
@@ -678,6 +547,7 @@ struct SearchTabView: View {
     private func retrySearch() async {
         let trimmed = trimmedQuery
         guard !trimmed.isEmpty, youTubeEnabled else { return }
+        rankingPreview.stop()
         activeSearchToken += 1
         let token = activeSearchToken
         youTubeError = nil
@@ -685,6 +555,7 @@ struct SearchTabView: View {
         isLoadingMore = false
         isLoadingYouTube = true
         youTubeHasMore = false
+        youTubeLoadedCount = 0
         await runSearchRequest(
             queryText: String(trimmed.prefix(200)),
             offset: 0,
@@ -697,7 +568,7 @@ struct SearchTabView: View {
     private func loadMore() async {
         let trimmed = trimmedQuery
         guard !trimmed.isEmpty, youTubeEnabled,
-              !isLoadingMore, !isLoadingYouTube, !youTubeResults.isEmpty else {
+              !isLoadingMore, !isLoadingYouTube, youTubeHasMore else {
             return
         }
         let token = activeSearchToken
@@ -705,7 +576,7 @@ struct SearchTabView: View {
         youTubeLoadMoreError = nil
         await runSearchRequest(
             queryText: String(trimmed.prefix(200)),
-            offset: youTubeResults.count,
+            offset: youTubeLoadedCount,
             token: token,
             reset: false
         )
@@ -716,12 +587,15 @@ struct SearchTabView: View {
         do {
             let response = try await fetchSearchWithRetry(query: queryText, offset: offset)
             guard token == activeSearchToken, !Task.isCancelled else { return }
+            let downloadable = response.items.filter { !isInLibrary($0) }
             if reset {
-                youTubeResults = response.items
+                youTubeResults = downloadable
+                youTubeLoadedCount = response.items.count
                 isLoadingYouTube = false
             } else {
                 let existing = Set(youTubeResults.map { $0.video_id })
-                youTubeResults.append(contentsOf: response.items.filter { !existing.contains($0.video_id) })
+                youTubeResults.append(contentsOf: downloadable.filter { !existing.contains($0.video_id) })
+                youTubeLoadedCount += response.items.count
                 isLoadingMore = false
             }
             youTubeHasMore = response.items.count >= 20
@@ -740,6 +614,7 @@ struct SearchTabView: View {
                 youTubeResults = []
                 isLoadingYouTube = false
                 youTubeHasMore = false
+                youTubeLoadedCount = 0
             } else {
                 youTubeLoadMoreError = message
                 isLoadingMore = false
@@ -963,10 +838,13 @@ private struct AlbumSearchRow: View {
 }
 
 private struct YouTubeSearchRow: View {
+    @EnvironmentObject private var theme: ThemeStore
     let item: SearchItem
     let configuration: ServerConfiguration
     let libraryTrack: Track?
+    @ObservedObject var preview: ExplorePreviewPlayer
     let onPlay: () -> Void
+    let onPreview: () -> Void
 
     @ObservedObject private var downloads = DownloadsManager.shared
     @ObservedObject private var youTubeDownloads = YouTubeDownloadsManager.shared
@@ -981,8 +859,26 @@ private struct YouTubeSearchRow: View {
         return downloads.isDownloaded(track.id) || network.isConnected
     }
 
+    private var isPreviewing: Bool {
+        preview.isActive(item.video_id)
+    }
+
+    private var isPreviewLoading: Bool {
+        isPreviewing && preview.isLoading
+    }
+
+    private var previewAccessibilityLabel: String {
+        if isPreviewLoading {
+            return "Cargando preescucha de \(item.displayTitle). Tocar para detener"
+        }
+        if isPreviewing {
+            return "Detener preescucha de \(item.displayTitle)"
+        }
+        return "Escuchar 30 segundos de \(item.displayTitle)"
+    }
+
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 6) {
             if libraryTrack != nil {
                 Button(action: onPlay) {
                     info
@@ -993,6 +889,30 @@ private struct YouTubeSearchRow: View {
             } else {
                 info
             }
+
+            if let track = libraryTrack {
+                LikeButton(track: track, iconSize: 18, width: 32, height: 44)
+            }
+
+            Button(action: onPreview) {
+                Group {
+                    if isPreviewLoading {
+                        ProgressView()
+                            .tint(theme.accent.color)
+                    } else if isPreviewing {
+                        Image(systemName: "stop.circle.fill")
+                            .font(.title3)
+                            .foregroundStyle(theme.accent.color)
+                    } else {
+                        Image(systemName: "play.circle")
+                            .font(.title3)
+                            .foregroundStyle(.white.opacity(0.85))
+                    }
+                }
+                .frame(minWidth: 34, minHeight: 44)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(previewAccessibilityLabel)
 
             DownloadStatusControl(status: status, showLabel: true) {
                 DownloadStatusAction.perform(for: item, libraryTrack: libraryTrack, status: status)
